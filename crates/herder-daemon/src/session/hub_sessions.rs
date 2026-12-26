@@ -28,9 +28,9 @@ use std::time::Duration;
 use herder_protocol::{
     AgentMessage, CommandBody, CommandResult, ErrorCode as Command, HostMessage, HubMachine,
     HubMessage, HubSessionsOutcome, HubSessionsRequest, NoteRequest, NoteWithdrawal, PersonId,
-    ResolvedRequests, SessionAnswer, SessionAnswerBody, SessionAnswerOutcome, SessionAnswerResult,
-    SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
-    UserId,
+    PersonalAgentNamed, ResolvedRequests, SessionAnswer, SessionAnswerBody, SessionAnswerOutcome,
+    SessionAnswerResult, SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal,
+    SessionMessageResult, UserId,
 };
 use herder_tasktools::{ErrorCode, SendSessionOutput, ToolError};
 use tokio::sync::oneshot;
@@ -330,6 +330,10 @@ impl SessionManager {
                         .withdraw_notes(&session_id, sender_session_id, resolved)
                         .await;
                 });
+            }
+            HubMessage::NamePersonalAgent(PersonalAgentNamed { session_id, name }) => {
+                // In turn, so that the latest of two names stays.
+                self.name_agent(session_id, &name).await;
             }
             HubMessage::SessionMessage(message) => {
                 let manager = self.clone();
