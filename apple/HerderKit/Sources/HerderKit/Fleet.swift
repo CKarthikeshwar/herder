@@ -57,6 +57,13 @@ public final class Fleet {
     var forkOrigins: [SessionKey: ForkOrigin] = [:]
     /// Sessions being handed off, to the machine they go to; see `handOff`.
     var handoffs: [SessionKey: HostId] = [:]
+    /// The requests for the best machine on their way to the hub, by the id `PromptDrafts` holds
+    /// each by.
+    @ObservationIgnored var placing: [String: Task<Result<Placement, any Error>, Never>] = [:]
+    /// The requests for the best machine being cancelled.
+    @ObservationIgnored var cancellingPlacements: Set<PlacementId> = []
+    /// The requests whose hub is being asked whether it still has them.
+    @ObservationIgnored var askingPlacements: Set<PlacementId> = []
     /// The last command a session refused, until its next command succeeds.
     private(set) var refusals: [SessionKey: String] = [:]
     /// Answers to a batch of questions this device holds, in the order given, until the last of
@@ -597,6 +604,7 @@ public final class Fleet {
         // burst of machine changes does not rebuild the lists under a scroll.
         if listedNone { refreshLists() }
         settleUpdates()
+        settlePlacements()
         fetchProjectIcons(machines)
         // The connections as they are: the machine's page shows each drop, however short.
         for machine in reported {
