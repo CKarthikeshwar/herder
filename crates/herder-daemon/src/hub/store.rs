@@ -41,6 +41,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 pub(crate) mod agent_chats;
+pub(crate) mod agent_todos;
 mod personal_agent;
 mod schedules;
 mod secrets;
@@ -480,6 +481,53 @@ CREATE TABLE ledger_write_backs (
     PRIMARY KEY (entry_id, tracker, task_id),
     CHECK (made_at IS NULL OR failure IS NULL)
 ) STRICT;
+",
+    // What keeps the agent on its tasks (P43.2): the messages the hub forwarded to an agent
+    // that it has not checked for a task yet, with how far their turn got (`sent`, `started`,
+    // `ended`); and, per task, the notes it was sent since it last changed (`changed_at`
+    // is the entry's `updated_at` they count from), whether a blocked one was woken, the
+    // state of the PR it waits on as first seen (JSON, NULL while unknown), and the question
+    // to its person it was last found blocked on, which outlives a change. `todo_followed`
+    // holds the last event of each session the hub followed for the tasks, so that what it
+    // had not followed when it stopped is followed once it starts; an agent session already
+    // here starts at its last event. `events_session` finds a session's events of a type
+    // wherever it ran: the agent's first message, and whether a question was answered.
+    "
+CREATE INDEX events_session ON events (session_id, event_type, seq);
+
+CREATE TABLE todo_followed (
+    host_id    TEXT    NOT NULL,
+    session_id TEXT    NOT NULL,
+    seq        INTEGER NOT NULL,
+    PRIMARY KEY (host_id, session_id)
+) STRICT;
+INSERT INTO todo_followed (host_id, session_id, seq)
+SELECT s.host_id, s.session_id,
+    COALESCE((SELECT MAX(e.seq) FROM events e
+        WHERE e.host_id = s.host_id AND e.session_id = s.session_id), 0)
+FROM sessions s WHERE s.summary ->> 'personal_agent' IS NOT NULL;
+
+CREATE TABLE agent_prompts (
+    prompt_id  TEXT NOT NULL PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    sent_at    TEXT NOT NULL,
+    state      TEXT NOT NULL CHECK (state IN ('sent', 'started', 'ended'))
+) STRICT;
+CREATE INDEX agent_prompts_person ON agent_prompts (person_id);
+
+CREATE TABLE todo_watch (
+    entry_id   TEXT NOT NULL PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    notes      INTEGER NOT NULL,
+    noted_at   TEXT,
+    woke       INTEGER NOT NULL,
+    pr         TEXT,
+    asked      TEXT
+) STRICT;
+CREATE INDEX todo_watch_person ON todo_watch (person_id);
 ",
 ];
 
@@ -1012,6 +1060,18 @@ impl HubStore {
         Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
     }
 
+    /// Runs `sql` as it is: for tests that need a row no command writes.
+    #[cfg(test)]
+    pub(crate) fn execute_for_test(&self, sql: &str) {
+        self.conn.execute_batch(sql).unwrap();
+    }
+
+    /// The number `sql` counts: for tests that look at a table no query reads.
+    #[cfg(test)]
+    pub(crate) fn count_for_test(&self, sql: &str) -> i64 {
+        self.conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
     /// The last seq held of `host`'s `session`, as its cursor gives it: for one dropped as
     /// archived, the seq it was dropped at; 0 when none is held.
     pub fn held(&self, host: &HostId, session: &SessionId) -> Result<Seq> {
@@ -1392,6 +1452,36 @@ fn evict(tx: &rusqlite::Transaction<'_>, host: &HostId, cap: u64, incoming: u64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_task_loops_lookups_of_a_session_use_an_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        // The sweep asks these every few seconds: a scan of every machine's journal would
+        // hold the store from replication.
+        for query in [
+            "SELECT EXISTS (SELECT 1 FROM events
+                 WHERE session_id = 's' AND event_type = 'question_answered'
+                     AND body ->> '$.question_id' = 'q')",
+            "SELECT NOT EXISTS (SELECT 1 FROM events
+                 WHERE session_id = 's' AND seq < 9 AND event_type = 'item_added'
+                     AND body ->> '$.item.body.type' = 'user_message'
+                     AND body ->> '$.item.parent_call_id' IS NULL)",
+        ] {
+            let plan: Vec<String> = store
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+                .unwrap()
+                .query_map([], |row| row.get(3))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert!(
+                plan.iter().any(|step| step.contains("events_session")),
+                "{plan:?}"
+            );
+        }
+    }
 
     /// A cap no test image comes near.
     const CAP: Option<u64> = Some(1 << 30);
