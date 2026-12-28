@@ -300,7 +300,7 @@ fn load(dir: &Path) -> Result<Option<State>> {
 }
 
 fn save(dir: &Path, state: &State) -> Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
+    use crate::sys::fs::DirBuilderExt;
 
     std::fs::DirBuilder::new()
         .recursive(true)

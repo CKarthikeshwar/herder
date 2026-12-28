@@ -263,6 +263,52 @@ fn routes(pass: &SignInPass) -> Vec<String> {
 }
 
 /// [`Client::log_in`].
+/// Pairs this device with the machine at `hosts`, of certificate `fingerprint`, under a new
+/// device key, with a one-time pairing `code` the machine's owner minted (on Windows, the
+/// herder-ck launcher, through the machine's control pipe): no passkey, no approval. The
+/// machine is saved once it says hello. Fails with `Rejected` when the code is wrong, expired
+/// or used.
+pub(crate) async fn pair(
+    client: &Client,
+    hosts: Vec<String>,
+    fingerprint: String,
+    code: String,
+) -> Result<Machine, Error> {
+    let (saved, device) =
+        unsaved(&hosts, &fingerprint).map_err(|message| Error::Local { message })?;
+    let hello = ClientHello {
+        protocol_version: PROTOCOL_VERSION,
+        client: client.inner.client.clone(),
+        resume: Vec::new(),
+        pairing_code: Some(code),
+        sign_in: false,
+        passkey: false,
+        deflate: false,
+    };
+    let via = Via::signing_in(
+        None,
+        std::sync::Arc::downgrade(&client.inner.machines),
+        std::sync::Arc::clone(&client.inner.tunnels),
+        None,
+    );
+    let (ws, opened, _) =
+        supervisor::open(&saved.addresses, &saved.fingerprint, &device, hello, &via)
+            .await
+            .map_err(|message| Error::Unreachable { message })?;
+    let Opened::Hello(hello) = opened else {
+        return Err(Error::Local {
+            message: "the machine asked for a sign-in instead of taking the pairing code".to_owned(),
+        });
+    };
+    let connection = Connection {
+        ws,
+        saved,
+        device: device.fingerprint(),
+        pass: None,
+    };
+    connection.welcomed(client, ServerMessage::Hello(*hello)).await
+}
+
 pub(crate) async fn log_in(
     client: &Client,
     machine: FleetMachine,

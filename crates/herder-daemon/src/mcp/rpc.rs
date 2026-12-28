@@ -1,5 +1,6 @@
 //! One shim connection: the token handshake, then MCP's JSON-RPC.
 
+use crate::sys::ipc::{OwnedWriteHalf, Stream};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -9,8 +10,6 @@ use herder_tasktools::{Kind, Tool, ToolCall, tools_list};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
-use tokio::net::UnixStream;
-use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, LinesCodec};
 use tokio_util::sync::CancellationToken;
@@ -69,7 +68,7 @@ pub(super) const SECRETS_REFUSED: i64 = -32002;
 
 /// Serves one shim until it disconnects or `shutdown`.
 pub(super) async fn connection(
-    stream: UnixStream,
+    stream: Stream,
     mcp: Arc<Mcp>,
     shutdown: CancellationToken,
 ) -> Result<()> {
@@ -185,7 +184,13 @@ impl Caller {
             }
             "ping" => self.reply(id, json!({})),
             "tools/list" => match serde_json::to_value(tools_list(self.kind())) {
-                Ok(list) => self.reply(id, list),
+                Ok(mut list) => {
+                    // Every session's browser tools, after the task tools.
+                    if let Some(tools) = list.get_mut("tools").and_then(Value::as_array_mut) {
+                        tools.extend(crate::browser::tools());
+                    }
+                    self.reply(id, list)
+                }
                 Err(err) => self.error(id, INTERNAL_ERROR, err.to_string()),
             },
             "tools/call" => self.call(id, params),
@@ -199,6 +204,9 @@ impl Caller {
             Ok(params) => params,
             Err(err) => return self.error(id, INVALID_PARAMS, err.to_string()),
         };
+        if params.name.starts_with(crate::browser::PREFIX) {
+            return self.browse(id, params);
+        }
         let tool = Tool::from_name(&params.name).filter(|tool| tool.for_kind(self.kind()));
         let Some(tool) = tool else {
             return self.error(id, INVALID_PARAMS, format!("unknown tool {}", params.name));
@@ -217,7 +225,31 @@ impl Caller {
                 () = done.cancelled() => return,
                 result = result => result,
             };
-            let message = match serde_json::to_value(result) {
+            let message = match result_value(result) {
+                Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                Err(err) => error_message(id, INTERNAL_ERROR, err.to_string()),
+            };
+            let _ = out.send(message);
+        });
+    }
+
+    /// A `browser_*` tool call: run on the session's own browser.
+    fn browse(&self, id: Value, params: CallParams) {
+        if !self.mcp.holds(&self.session_id, &self.token) {
+            let message = "this herder MCP connection is no longer valid: the session restarted";
+            return self.error(id, REVOKED, message);
+        }
+        let browsers = std::sync::Arc::clone(&self.mcp.browsers);
+        let session_id = self.session_id.clone();
+        let (out, done) = (self.out.clone(), self.done.clone());
+        tokio::spawn(async move {
+            let arguments = params.arguments.unwrap_or(Value::Null);
+            let call = browsers.call(session_id, &params.name, arguments);
+            let result = tokio::select! {
+                () = done.cancelled() => return,
+                result = call => result,
+            };
+            let message = match result_value(result) {
                 Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
                 Err(err) => error_message(id, INTERNAL_ERROR, err.to_string()),
             };
@@ -268,6 +300,18 @@ impl Caller {
     fn error(&self, id: Value, code: i64, message: impl Into<String>) {
         let _ = self.out.send(error_message(id, code, message.into()));
     }
+}
+
+/// A tool's result as MCP sends it: its pictures as image blocks after its text.
+fn result_value(result: herder_tasktools::CallToolResult) -> serde_json::Result<Value> {
+    let images = result.images.clone();
+    let mut value = serde_json::to_value(result)?;
+    if let Some(content) = value.get_mut("content").and_then(Value::as_array_mut) {
+        content.extend(images.into_iter().map(|image| {
+            json!({ "type": "image", "data": image.data, "mimeType": image.mime_type })
+        }));
+    }
+    Ok(value)
 }
 
 fn error_message(id: Value, code: i64, message: String) -> Value {

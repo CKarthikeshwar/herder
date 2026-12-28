@@ -2,6 +2,9 @@
 //! terminal claims the machine with a passkey it makes, and approves with it everything an app
 //! approves with Face ID.
 
+// Drives the daemon through its control socket by hand.
+#![cfg(unix)]
+
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

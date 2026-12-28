@@ -16,6 +16,7 @@
 
 use std::future::Future;
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -173,10 +174,12 @@ impl LocalPasskey {
             .with_context(|| format!("creating {}", config_dir.display()))?;
         let path = config_dir.join(FILE);
         let text = serde_json::to_string_pretty(self).context("encoding the passkey")?;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // On Windows it inherits the profile's ACL, which is private to the user.
+        #[cfg(unix)]
+        options.mode(0o600);
+        options
             .open(&path)
             .and_then(|mut file| {
                 file.write_all(text.as_bytes())?;
@@ -1036,8 +1039,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (passkey, _) = LocalPasskey::create(&creation(), "alice", "correct horse").unwrap();
         let path = passkey.save(dir.path()).unwrap();
-        let mode = std::os::unix::fs::MetadataExt::mode(&std::fs::metadata(&path).unwrap());
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            let mode = std::os::unix::fs::MetadataExt::mode(&std::fs::metadata(&path).unwrap());
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        #[cfg(not(unix))]
+        assert!(path.is_file());
 
         let loaded = LocalPasskey::load(dir.path()).unwrap().unwrap();
         assert_eq!(loaded, passkey);

@@ -61,10 +61,11 @@ const EDITOR_MIN_HEIGHT: i32 = 32;
 const FOLLOW: f64 = 48.0;
 
 /// The permission modes, in the TUI's order.
-const MODES: [PermissionMode; 4] = [
+const MODES: [PermissionMode; 5] = [
     PermissionMode::ReadOnly,
     PermissionMode::Ask,
     PermissionMode::AutoEdit,
+    PermissionMode::Auto,
     PermissionMode::FullAccess,
 ];
 

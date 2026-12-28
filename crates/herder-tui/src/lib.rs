@@ -816,8 +816,10 @@ pub fn config_dir() -> Result<PathBuf> {
     if let Some(config) = absolute("XDG_CONFIG_HOME") {
         return Ok(config.join("herder"));
     }
-    match absolute("HOME") {
-        Some(home) => Ok(home.join(".config/herder")),
+    // Windows names the home directory USERPROFILE; HOME is set only in some shells there.
+    let home = absolute("HOME").or_else(|| cfg!(windows).then(|| absolute("USERPROFILE"))?);
+    match home {
+        Some(home) => Ok(home.join(".config").join("herder")),
         None => bail!("cannot find the config dir: HOME is not set to an absolute path"),
     }
 }

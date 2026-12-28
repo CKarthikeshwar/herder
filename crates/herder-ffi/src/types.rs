@@ -13,7 +13,8 @@ use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
     ApprovalId, ApprovalOutcome, ApprovalRequest, ArtifactId, ArtifactVersion, ArtifactVersionId,
     AssertionResponse, Attachment, AttachmentId, BackupSettings, Bot, BotDefaults, BotError,
-    BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus, BotUser, BrowserSession,
+    BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus, BotUser, BrowserFrame,
+    BrowserInput, BrowserSession,
     BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings, CommandBody,
     CommandResult, ConnectionMethod, ConnectionScope, Constraint, Container, ContainerState,
     DaemonSettings, DeviceCard, DeviceId, DirectoryEntry, ErrorClass, ErrorCode, ErrorInfo,
@@ -713,6 +714,7 @@ pub enum PermissionMode {
     ReadOnly,
     Ask,
     AutoEdit,
+    Auto,
     FullAccess,
 }
 
@@ -804,6 +806,10 @@ pub enum CommandBody {
         approval_id: ApprovalId,
         decision: ApprovalDecision,
     },
+    AllowForSession {
+        session_id: SessionId,
+        approval_id: ApprovalId,
+    },
     AnswerQuestion {
         session_id: SessionId,
         question_id: QuestionId,
@@ -837,6 +843,18 @@ pub enum CommandBody {
         cols: u16,
         rows: u16,
         assertion: Option<Box<PasskeyAssertion>>,
+    },
+    ViewBrowser {
+        session_id: SessionId,
+        after: u64,
+    },
+    BrowserInput {
+        session_id: SessionId,
+        input: BrowserInput,
+    },
+    BrowserShot {
+        session_id: SessionId,
+        number: u32,
     },
     ListDirectory {
         path: String,
@@ -1331,6 +1349,20 @@ pub enum CommandResult {
     },
     LatestEvents {
         events: Vec<Event>,
+    },
+    BrowserView {
+        open: bool,
+        seq: u64,
+        frame: Option<BrowserFrame>,
+        url: String,
+        title: String,
+    },
+    BrowserPicked {
+        url: String,
+        description: String,
+    },
+    BrowserShot {
+        frame: Option<BrowserFrame>,
     },
     Directory {
         path: String,
@@ -2183,6 +2215,24 @@ pub struct LinkedHub {
     pub secrets: bool,
     #[uniffi(default = None)]
     pub cliproxyapi: Option<String>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum BrowserInput {
+    Click { x: f64, y: f64 },
+    Type { text: String },
+    Key { key: String },
+    Scroll { dy: i64 },
+    Open { url: String },
+    Back,
+    Pick { x: f64, y: f64 },
+}
+
+#[uniffi::remote(Record)]
+pub struct BrowserFrame {
+    pub data: Bytes,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[uniffi::remote(Record)]

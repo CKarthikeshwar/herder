@@ -1709,6 +1709,7 @@ enum ModePreference {
         case "read_only": .readOnly
         case "ask": .ask
         case "auto_edit": .autoEdit
+        case "auto": .auto
         default: .fullAccess
         }
     }
@@ -1718,6 +1719,7 @@ enum ModePreference {
         case .readOnly: "read_only"
         case .ask: "ask"
         case .autoEdit: "auto_edit"
+        case .auto: "auto"
         case .fullAccess: "full_access"
         }
         UserDefaults.standard.set(value, forKey: key(draft))

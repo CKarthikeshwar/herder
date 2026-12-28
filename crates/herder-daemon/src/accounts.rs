@@ -108,6 +108,26 @@ pub fn program(provider: &Provider, binaries: &HashMap<Provider, PathBuf>) -> Op
     })
 }
 
+/// `binaries` with, on Windows, each provider's own CLI found on `PATH` where none is
+/// configured or a bare name is: Windows runs a bare name only as an `.exe`, and npm installs
+/// CLIs as `.cmd` files. Elsewhere `binaries` as they are.
+pub fn found(binaries: &HashMap<Provider, PathBuf>) -> HashMap<Provider, PathBuf> {
+    let mut found = binaries.clone();
+    if cfg!(windows) {
+        for provider in &PROVIDERS {
+            let Some(name) = program(provider, binaries) else {
+                continue;
+            };
+            if name.components().count() == 1
+                && let Some(path) = crate::providers::on_path(&name.to_string_lossy())
+            {
+                found.insert(provider.clone(), path);
+            }
+        }
+    }
+    found
+}
+
 /// The usage probe ([`crate::usage`]) for every provider that has one, running the same binary
 /// as its adapter; ready for accounts added later. A [`Cli`] that reports no usage gets none.
 pub fn probes(binaries: &HashMap<Provider, PathBuf>, clis: &Clis) -> Probes {

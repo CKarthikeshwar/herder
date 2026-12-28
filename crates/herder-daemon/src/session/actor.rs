@@ -126,6 +126,10 @@ pub(super) enum Request {
         approval_id: ApprovalId,
         decision: ApprovalDecision,
     },
+    /// Allows an open approval, and from then on every request asking the same.
+    AllowForSession {
+        approval_id: ApprovalId,
+    },
     /// The first answer to an open question applies; its images and files follow it as the
     /// next prompt.
     AnswerQuestion {
@@ -327,6 +331,11 @@ pub(super) struct Actor {
     approvals: Vec<(ApprovalId, Open)>,
     /// The `store_secret` and `request_secret` ones among them.
     stores: HashMap<ApprovalId, PendingStore>,
+    /// What each open approval request asks, as its summary says it.
+    asks: HashMap<ApprovalId, String>,
+    /// What the user allowed for the rest of this session: a request asking exactly one of
+    /// these is allowed as it comes. Kept in memory only, so a restart forgets it.
+    allowed: HashSet<String>,
     /// Questions of the running turn not yet answered, with the choices each offers.
     questions: HashMap<QuestionId, (Picks, Open)>,
     /// A child's tool calls of the running turn, by item: what its approval requests ask for.
@@ -383,6 +392,8 @@ impl Actor {
             last_reply: None,
             approvals: Vec::new(),
             stores: HashMap::new(),
+            asks: HashMap::new(),
+            allowed: HashSet::new(),
             questions: HashMap::new(),
             tool_calls: HashMap::new(),
             setup: None,
@@ -868,6 +879,12 @@ impl Actor {
                 approval_id,
                 decision,
             } => self.answer_approval(by, approval_id, decision).await?,
+            Request::AllowForSession { approval_id } => {
+                let ask = self.asks.get(&approval_id).cloned();
+                self.answer_approval(by, approval_id, ApprovalDecision::Allow)
+                    .await?;
+                self.allowed.extend(ask);
+            }
             Request::AnswerQuestion {
                 question_id,
                 answer,
@@ -1005,6 +1022,7 @@ impl Actor {
         answered_by: Answerer,
     ) -> Result<Option<PendingStore>> {
         let approval_id = self.approvals[open].0.clone();
+        self.asks.remove(&approval_id);
         let body = EventBody::ApprovalResolved {
             approval_id: approval_id.clone(),
             decision: decision.into(),
@@ -1567,6 +1585,7 @@ impl Actor {
     /// Journals every open approval as expired and drops every open question: the turn that
     /// asked has ended, so no answer can reach the agent any more.
     async fn void_requests(&mut self) {
+        self.asks.clear();
         for (approval_id, open) in std::mem::take(&mut self.approvals) {
             self.withdraw(&open, RequestRef::Approval(approval_id.clone()))
                 .await;
@@ -2893,6 +2912,7 @@ impl Actor {
                 tool_call_id,
                 summary,
             } => {
+                let summary_seen = summary.clone();
                 let request = tasktools::Request::Approval {
                     approval_id: approval_id.clone(),
                     summary: summary.clone(),
@@ -2912,8 +2932,17 @@ impl Actor {
                     secret_request: None,
                 })
                 .await;
+                let ask_user = open.route == Route::User;
                 self.put(&open).await;
-                self.approvals.push((approval_id, open));
+                self.approvals.push((approval_id.clone(), open));
+                // Allowed for the rest of the session: answered as it comes.
+                if ask_user && self.allowed.contains(&summary_seen) {
+                    let _ = self
+                        .answer_approval(None, approval_id.clone(), ApprovalDecision::Allow)
+                        .await;
+                } else {
+                    self.asks.insert(approval_id, summary_seen);
+                }
                 self.settle().await;
             }
             AdapterEvent::QuestionAsked {

@@ -49,6 +49,7 @@
 //! | `read_only`   | `never`          | `read-only`          |
 //! | `ask`         | `untrusted`      | `read-only`          |
 //! | `auto_edit`   | `untrusted`      | `workspace-write`    |
+//! | `auto`        | `untrusted`      | `workspace-write`    |
 //! | `full_access` | `never`          | `danger-full-access` |
 //!
 //! `read_only` never asks, so whatever the read-only sandbox refuses fails. `ask` asks before
@@ -270,6 +271,8 @@ fn policy(mode: PermissionMode) -> (AskForApproval, SandboxMode) {
         PermissionMode::ReadOnly => (AskForApproval::Never, SandboxMode::ReadOnly),
         PermissionMode::Ask => (AskForApproval::Untrusted, SandboxMode::ReadOnly),
         PermissionMode::AutoEdit => (AskForApproval::Untrusted, SandboxMode::WorkspaceWrite),
+        // Codex has no classifier; `auto` runs as its closest mode, `auto_edit`.
+        PermissionMode::Auto => (AskForApproval::Untrusted, SandboxMode::WorkspaceWrite),
         PermissionMode::FullAccess => (AskForApproval::Never, SandboxMode::DangerFullAccess),
     }
 }

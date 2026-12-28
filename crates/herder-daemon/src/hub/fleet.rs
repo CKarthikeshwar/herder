@@ -857,6 +857,10 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::SetModel { session_id, .. }
         | CommandBody::SetPermissionMode { session_id, .. }
         | CommandBody::AnswerApproval { session_id, .. }
+        | CommandBody::AllowForSession { session_id, .. }
+        | CommandBody::ViewBrowser { session_id, .. }
+        | CommandBody::BrowserInput { session_id, .. }
+        | CommandBody::BrowserShot { session_id, .. }
         | CommandBody::AnswerQuestion { session_id, .. }
         | CommandBody::GetSecretToStore { session_id, .. }
         | CommandBody::ConfirmSecretStored { session_id, .. }
@@ -1005,17 +1009,13 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
 
 /// The size and use of the volume `dir` is on; `None` when it cannot be read.
 fn volume(dir: &Path) -> Option<HubVolume> {
-    let stat = match nix::sys::statvfs::statvfs(dir) {
-        Ok(stat) => stat,
+    let (total, free) = match crate::sys::disk_space(dir) {
+        Ok(space) => space,
         Err(err) => {
             warn!(dir = %dir.display(), "cannot read the hub's disk usage: {err}");
             return None;
         }
     };
-    // Each is a `u64` on Linux under a libc alias, so the casts widen nothing.
-    let block = stat.fragment_size() as u64;
-    let total = (stat.blocks() as u64).saturating_mul(block);
-    let free = (stat.blocks_free() as u64).saturating_mul(block);
     Some(HubVolume {
         total_bytes: total,
         used_bytes: total.saturating_sub(free),

@@ -992,6 +992,24 @@ impl SessionManager {
                 self.promotable(&session_id).await?;
                 (session_id, Request::Promote)
             }
+            CommandBody::ViewBrowser { session_id, after } => {
+                let Some(mcp) = self.inner.mcp.get() else {
+                    return Err(error(ErrorCode::Unsupported, "this daemon runs no browsers"));
+                };
+                return Ok(mcp.browsers().view(&session_id, after).await);
+            }
+            CommandBody::BrowserInput { session_id, input } => {
+                let Some(mcp) = self.inner.mcp.get() else {
+                    return Err(error(ErrorCode::Unsupported, "this daemon runs no browsers"));
+                };
+                return mcp.browsers().input(&session_id, input).await;
+            }
+            CommandBody::BrowserShot { session_id, number } => {
+                let Some(mcp) = self.inner.mcp.get() else {
+                    return Err(error(ErrorCode::Unsupported, "this daemon runs no browsers"));
+                };
+                return Ok(mcp.browsers().shot(&session_id, number));
+            }
             CommandBody::ListDirectory { path } => {
                 return tokio::task::spawn_blocking(move || crate::browse::list(&path))
                     .await
@@ -1102,6 +1120,10 @@ impl SessionManager {
                     decision,
                 },
             ),
+            CommandBody::AllowForSession {
+                session_id,
+                approval_id,
+            } => (session_id, Request::AllowForSession { approval_id }),
             CommandBody::GetSecretToStore {
                 session_id,
                 approval_id,
@@ -3130,6 +3152,8 @@ pub fn changes_nothing(command: &CommandBody) -> bool {
             | CommandBody::GetLatestEvents { .. }
             | CommandBody::ShowSessions { .. }
             | CommandBody::ListDirectory { .. }
+            | CommandBody::ViewBrowser { .. }
+            | CommandBody::BrowserShot { .. }
             | CommandBody::GetProjectIcon { .. }
             | CommandBody::GetHubLink
             | CommandBody::GetUsageSummary { .. }

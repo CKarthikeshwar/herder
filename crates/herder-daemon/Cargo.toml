@@ -39,7 +39,6 @@ hyper-util.workspace = true
 infer.workspace = true
 jiff.workspace = true
 lol_html.workspace = true
-nix = { workspace = true, features = ["user"] }
 object_store.workspace = true
 portable-pty.workspace = true
 pulldown-cmark.workspace = true
@@ -85,3 +84,12 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
+[target.'cfg(windows)'.dependencies]
+fs4 = "1"
+if-addrs = "0.16"
+junction = "2"
+sysinfo = "0.40"

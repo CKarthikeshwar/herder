@@ -118,7 +118,7 @@ pub fn AddProject(ctx: Ctx, added: Callback<Target>) -> impl IntoView {
                         prop:value=move || path.get()
                         class:error=move || error.with(Option::is_some)
                         on:input=move |ev| {
-                            path.set(event_target_value(&ev));
+                            path.set(starting::from_windows(&event_target_value(&ev)));
                             error.set(None);
                         }
                         on:keydown={

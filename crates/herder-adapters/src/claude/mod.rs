@@ -84,14 +84,16 @@
 //! | `read_only`   | `dontAsk`           | reads and pre-approved tools; denies whatever would ask |
 //! | `ask`         | `default`           | reads freely, asks before edits, commands and network   |
 //! | `auto_edit`   | `acceptEdits`       | also edits and runs common filesystem commands          |
+//! | `auto`        | `auto`              | a classifier approves safe calls and holds back the rest |
 //! | `full_access` | `bypassPermissions` | asks only when a safety check holds a call (below)      |
 //!
 //! `plan` is not `read_only`: it is a planning workflow whose exit (`ExitPlanMode`) turns
 //! writes back on. The CLI always gets `--allow-dangerously-skip-permissions`, without which
 //! a running session refuses to switch to `bypassPermissions`. When the agent changes mode
 //! itself, the CLI reports it in a `system` `status` line and the adapter maps it back:
-//! `plan` and `dontAsk` as `read_only`, `default` (shown as "manual") as `ask`. `auto`, where
-//! a classifier approves instead of a person, has no herder mode and is not reported.
+//! `plan` and `dontAsk` as `read_only`, `default` (shown as "manual") as `ask`, and `auto`, where
+//! a classifier approves instead of a person, as `auto`. Qoder CLI starts an `auto` session
+//! as `acceptEdits`, which it surely has; switching a running one asks it for `auto`.
 //!
 //! `bypassPermissions` skips every permission prompt except those Claude Code's own safety
 //! checks hold back (`decision_reason_type` `safetyCheck`, alone or among a compound
@@ -279,6 +281,15 @@ impl Cli {
         }
     }
 
+    /// The `--permission-mode` a session starts with: [`mode_flag`], except that Qoder CLI,
+    /// which may have no classifier, starts `auto` as `acceptEdits`.
+    fn launch_mode_flag(self, mode: PermissionMode) -> &'static str {
+        match (self, mode) {
+            (Cli::Qoder, PermissionMode::Auto) => "acceptEdits",
+            _ => mode_flag(mode),
+        }
+    }
+
     /// The variable that points the CLI at an account's config dir.
     fn config_dir_env(self) -> &'static str {
         match self {
@@ -439,7 +450,7 @@ pub fn command_for(
         .args(cli.stream_flags())
         .args(["--permission-prompt-tool", "stdio"])
         .args(cli.permission_flags(request.permission_mode))
-        .args(["--permission-mode", mode_flag(request.permission_mode)])
+        .args(["--permission-mode", cli.launch_mode_flag(request.permission_mode)])
         .env_clear()
         .envs(&request.env)
         .current_dir(&request.cwd);
@@ -543,6 +554,7 @@ fn mode_flag(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "dontAsk",
         PermissionMode::Ask => "default",
         PermissionMode::AutoEdit => "acceptEdits",
+        PermissionMode::Auto => "auto",
         PermissionMode::FullAccess => "bypassPermissions",
     }
 }
@@ -553,6 +565,7 @@ fn mode_from_flag(mode: &str) -> Option<PermissionMode> {
         "dontAsk" | "plan" => Some(PermissionMode::ReadOnly),
         "default" | "manual" => Some(PermissionMode::Ask),
         "acceptEdits" => Some(PermissionMode::AutoEdit),
+        "auto" => Some(PermissionMode::Auto),
         "bypassPermissions" => Some(PermissionMode::FullAccess),
         _ => None,
     }
@@ -620,6 +633,7 @@ mod tests {
             (PermissionMode::ReadOnly, "dontAsk"),
             (PermissionMode::Ask, "default"),
             (PermissionMode::AutoEdit, "acceptEdits"),
+            (PermissionMode::Auto, "auto"),
             (PermissionMode::FullAccess, "bypassPermissions"),
         ];
         for (mode, flag) in modes {
@@ -628,7 +642,8 @@ mod tests {
         }
         assert_eq!(mode_from_flag("plan"), Some(PermissionMode::ReadOnly));
         assert_eq!(mode_from_flag("manual"), Some(PermissionMode::Ask));
-        assert_eq!(mode_from_flag("auto"), None);
+        assert_eq!(mode_from_flag("auto"), Some(PermissionMode::Auto));
+        assert_eq!(mode_from_flag("something-new"), None);
     }
 
     fn failure(api_error: Option<&str>, text: &str, status: Option<u16>) -> Failure {
@@ -1003,6 +1018,8 @@ mod tests {
         assert_eq!(args.len(), at + 6);
     }
 
+    // The file mode it checks is Unix's.
+    #[cfg(unix)]
     #[test]
     fn the_users_mcp_servers_go_in_a_private_file_not_on_the_command_line() {
         use std::os::unix::fs::PermissionsExt;

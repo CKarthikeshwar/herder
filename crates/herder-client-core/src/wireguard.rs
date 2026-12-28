@@ -730,6 +730,7 @@ pub(crate) use web::{Imported, Tunnels, covers, generate_key, load, parse, updat
 #[cfg(test)]
 mod tests {
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
@@ -882,7 +883,10 @@ Endpoint = 88.135.27.77:51820
             .unwrap();
         }
         assert_eq!(load(&dir).unwrap().len(), 1);
-        let mode = fs::metadata(dir.join(FILE)).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(dir.join(FILE)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
     }
 }

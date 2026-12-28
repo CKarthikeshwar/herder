@@ -2,10 +2,11 @@
 
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+
+use crate::sys::fs::{DirBuilderExt, OpenOptionsExt};
 use uuid::Uuid;
 
 const LOCK_FILE: &str = "daemon.lock";
@@ -125,7 +126,7 @@ fn host_id(root: &Path) -> Result<Uuid> {
     let tmp = root.join(format!(".{HOST_ID_FILE}.tmp"));
     write_synced(&tmp, format!("{id}\n").as_bytes())
         .and_then(|()| fs::rename(&tmp, &path))
-        .and_then(|()| File::open(root)?.sync_all())
+        .and_then(|()| crate::sys::fs::sync_dir(root))
         .with_context(|| format!("writing {}", path.display()))?;
     Ok(id)
 }

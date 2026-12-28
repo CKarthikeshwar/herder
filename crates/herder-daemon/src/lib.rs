@@ -5,6 +5,7 @@ pub mod artifact_web;
 pub mod auth;
 pub mod bots;
 mod browse;
+pub mod browser;
 pub mod config;
 pub mod data_dir;
 pub mod fanout;
@@ -26,11 +27,13 @@ pub mod session;
 pub mod settings;
 pub mod skills;
 pub mod stalls;
+mod sys;
 mod telemetry;
 pub mod terminal;
 pub mod trackers;
 pub mod update;
 pub mod usage;
+pub mod web_app;
 pub mod worktree;
 pub mod ws;
 
@@ -38,7 +41,6 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use herder_protocol::HostId;
-use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
@@ -77,12 +79,11 @@ pub fn run(config: Config) -> Result<Exit> {
         .context("starting the tokio runtime")?
         .block_on(async {
             let shutdown = CancellationToken::new();
-            let mut sigterm =
-                signal(SignalKind::terminate()).context("installing the SIGTERM handler")?;
+            let terminate = sys::terminate_signal().context("installing the SIGTERM handler")?;
             let token = shutdown.clone();
             tokio::spawn(async move {
                 tokio::select! {
-                    _ = sigterm.recv() => info!("received SIGTERM, shutting down"),
+                    () = terminate => info!("received SIGTERM, shutting down"),
                     result = tokio::signal::ctrl_c() => match result {
                         Ok(()) => info!("received Ctrl-C, shutting down"),
                         Err(err) => error!("cannot listen for Ctrl-C, shutting down: {err}"),
@@ -93,8 +94,9 @@ pub fn run(config: Config) -> Result<Exit> {
             if config.mode == config::Mode::Hub {
                 hub::serve(&config, shutdown).await?;
             } else {
-                let adapters = accounts::adapters(&config.binaries, &config.clis);
-                let probes = accounts::probes(&config.binaries, &config.clis);
+                let binaries = accounts::found(&config.binaries);
+                let adapters = accounts::adapters(&binaries, &config.clis);
+                let probes = accounts::probes(&binaries, &config.clis);
                 let local_hub = hub::install::LocalHub::system()
                     .inspect_err(|err| warn!("cannot run a hub on this machine: {err:#}"))
                     .ok();
@@ -276,7 +278,7 @@ pub async fn serve(
     sessions.configure_failover(config.failover.clone())?;
     sessions.generate_titles(
         config.titles.clone(),
-        accounts::title_clis(&config.binaries, &config.clis),
+        accounts::title_clis(&accounts::found(&config.binaries), &config.clis),
     )?;
     let docker = Arc::new(resources::Docker::new("docker"));
     sessions.track_containers(Arc::clone(&docker))?;
@@ -374,8 +376,9 @@ pub async fn serve(
         tls_fingerprint = tls.fingerprint(),
         "herder daemon started"
     );
+    tokio::spawn(web_app::serve(shutdown.clone()));
     let logins = login::Logins::new(
-        login::programs(&config.binaries, &config.clis),
+        login::programs(&accounts::found(&config.binaries), &config.clis),
         config.path.clone(),
         sessions.clone(),
     );
@@ -440,10 +443,7 @@ pub(crate) fn herder_binary() -> Result<std::path::PathBuf> {
 
 /// This machine's host name, for display.
 pub fn host_name() -> String {
-    nix::unistd::gethostname()
-        .ok()
-        .and_then(|name| name.into_string().ok())
-        .unwrap_or_else(|| "unknown".to_owned())
+    sys::host_name().unwrap_or_else(|| "unknown".to_owned())
 }
 
 #[cfg(test)]

@@ -17,9 +17,9 @@
 //! Cloudflare, making again whatever was deleted; it tries again every few minutes while
 //! that fails. Clearing the hostname deletes the tunnel and its DNS record.
 
+use crate::sys::fs::DirBuilderExt;
 use std::fs::DirBuilder;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
@@ -444,8 +444,6 @@ fn load(dir: &Path) -> Result<Option<State>> {
 
 /// Writes `state` to `dir`, which only this user can read.
 fn save(dir: &Path, state: &State) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -454,7 +452,7 @@ fn save(dir: &Path, state: &State) -> Result<()> {
     let path = state_path(dir);
     let json = serde_json::to_vec_pretty(state)?;
     crate::config::write_atomically(&path, &json)
-        .and_then(|()| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)))
+        .and_then(|()| crate::sys::fs::set_mode(&path, 0o600))
         .with_context(|| format!("writing {}", path.display()))
 }
 

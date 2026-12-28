@@ -59,6 +59,22 @@ pub fn folders(entries: &[DirectoryEntry], start: &str) -> Vec<DirectoryEntry> {
     folders
 }
 
+/// `text` with a Windows drive path, `D:\Work` or `D:/Work`, written as the machines take
+/// it, `/d/Work`; any other text as it is.
+pub fn from_windows(text: &str) -> String {
+    let mut chars = text.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(drive), Some(':'), Some('\\' | '/')) if drive.is_ascii_alphabetic() => {
+            format!(
+                "/{}/{}",
+                drive.to_ascii_lowercase(),
+                text[3..].replace('\\', "/")
+            )
+        }
+        _ => text.to_owned(),
+    }
+}
+
 /// Whether `path` names a folder a machine can take as a project: absolute, or in its home.
 pub fn is_path(path: &str) -> bool {
     let path = path.trim();
@@ -159,6 +175,15 @@ pub fn for_draft(machine: &Machine, account: Option<&AccountId>) -> Vec<SessionS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_path_is_written_as_the_machines_take_it() {
+        assert_eq!(from_windows(r"D:\Work\Projects"), "/d/Work/Projects");
+        assert_eq!(from_windows("C:/Users/a"), "/c/Users/a");
+        assert_eq!(from_windows(r"D:\"), "/d/");
+        assert_eq!(from_windows("D:"), "D:");
+        assert_eq!(from_windows("~/x"), "~/x");
+    }
 
     fn entry(name: &str, is_dir: bool, is_repo: bool) -> DirectoryEntry {
         DirectoryEntry {

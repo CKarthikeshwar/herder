@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <title>herder</title>
-    <!-- herder's design tokens, as the daemon's web pages use them: light, and dark when the
-         system is. -->
+    <title>herder-ck</title>
+    <!-- herder's design tokens, as the daemon's web pages use them; design.css, last, sets
+         light or dark as the person picks it. -->
     <link data-trunk rel="css" href="../herder-daemon/src/artifact_web/theme.css" />
     <link data-trunk rel="css" href="../herder-daemon/src/artifact_web/theme-dark.css" />
     <link data-trunk rel="css" href="style.css" />
@@ -19,6 +19,8 @@
     <link data-trunk rel="css" href="lists.css" />
     <link data-trunk rel="css" href="people.css" />
     <link data-trunk rel="css" href="details.css" />
+    <!-- The refined look, and light or dark as the person picks it in the sidebar. -->
+    <link data-trunk rel="css" href="design.css" />
     <link data-trunk rel="rust" data-bin="herder-web" data-wasm-opt="z"
       data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-multivalue" />
   </head>

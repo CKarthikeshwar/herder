@@ -4,7 +4,6 @@
 //! as environment variables, never on a command line.
 
 use std::ffi::OsString;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -77,14 +76,13 @@ fn run_with_secrets(args: RunArgs) -> Result<()> {
         .command
         .split_first()
         .context("name the program to run after `--`")?;
-    let err = std::process::Command::new(program)
-        .args(arguments)
-        .envs(
+    let err = crate::exec::replace(
+        std::process::Command::new(program).args(arguments).envs(
             fetched
                 .iter()
                 .map(|secret| (&secret.secret.name, secret.value.expose())),
-        )
-        .exec();
+        ),
+    );
     Err(anyhow::Error::new(err).context(format!("cannot run {}", program.to_string_lossy())))
 }
 

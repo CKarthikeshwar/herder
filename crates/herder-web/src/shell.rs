@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use crate::activity_view::{ActivityPanel, ActivityRow};
 use crate::app::Ctx;
 use crate::approve::{ActionRequests, ApprovePage};
-use crate::board::{Board, TaskRow};
+use crate::board::{Board, OpenSession, TaskRow, project_letter};
 use crate::bots_view::BotSessions;
 use crate::fleet::{self, Kind, Place, Reach, Target};
 use crate::folder_browser::AddProject;
@@ -15,6 +15,7 @@ use crate::hub;
 use crate::hub_area::{HubSection, HubTabs};
 use crate::hub_page_view::HubPage;
 use crate::hub_view::{Hub, HubLinks};
+use crate::icons::Icon;
 use crate::integrations::shows_integrations;
 use crate::integrations_view::IntegrationsPage;
 use crate::jobs_view::{JobPage, JobsCtx, JobsPage, ScheduledJobsHubs};
@@ -31,6 +32,7 @@ use crate::session_view::{Opened, SessionView};
 use crate::shortcuts::Shortcut;
 use crate::shortcuts_view::{CheatSheet, ShortcutSettings, Shortcuts};
 use crate::skills_view::SkillsPage;
+use crate::theme::ThemeSwitch;
 use crate::welcome::AddMachine;
 use crate::you::{RecoveryPage, YouPage};
 
@@ -121,6 +123,21 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         content.set(true);
     });
     let open_session = Callback::new(move |opened: Opened| open.run(Page::Session(opened)));
+    // The waiting count in the tab's title, and notifications once turned on.
+    crate::notify::watch(places, open_session);
+    // A wide screen, a monitor's, shows the Board beside the open session: three panes.
+    let wide = RwSignal::new(is_wide());
+    let _ = window_event_listener(leptos::ev::resize, move |_| {
+        let now = is_wide();
+        if wide.get_untracked() != now {
+            wide.set(now);
+        }
+    });
+    provide_context(OpenSession(Signal::derive(move || match page.get() {
+        Page::Session(opened) => Some(opened.session_id.as_str().to_owned()),
+        _ => None,
+    })));
+    let split = Memo::new(move |_| wide.get() && matches!(page.get(), Page::Board | Page::Session(_)));
     // The keyboard shortcuts, and the cheat sheet that lists them.
     let shortcuts = Shortcuts::load();
     let cheat_sheet = RwSignal::new(false);
@@ -245,6 +262,14 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         Page::Add => view! {
             <div class="column">
                 <AddMachine ctx=ctx.clone() done=Callback::new(move |()| page.set(Page::Fleet)) />
+            </div>
+        }
+        .into_any(),
+        // Beside the Board's own pane, the main one waits for a session.
+        Page::Board if wide.get() => view! {
+            <div class="pane-placeholder">
+                <strong>"No session open"</strong>
+                <span>"Pick one from the Board, or start a new session."</span>
             </div>
         }
         .into_any(),
@@ -408,7 +433,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     };
     let requests = ctx_requests;
     let filled = move || matches!(page.get(), Page::Draft(_) | Page::Session(_));
-    let headed = move || !matches!(page.get(), Page::Session(_));
+    let headed = move || !matches!(page.get(), Page::Session(_)) && !(split.get() && page.get() == Page::Board);
     let cheat = move || {
         cheat_sheet.get().then(|| {
             view! {
@@ -434,6 +459,75 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 .any(|s| s.origin.is_some())
         })
     });
+    // The search box: every session, project, machine and page, to open.
+    let palette = RwSignal::new(false);
+    let palette_items = Signal::derive(move || {
+        use crate::palette::Item;
+        let go = |title: &str, to: Page| Item {
+            title: title.to_owned(),
+            detail: String::new(),
+            kind: "Go",
+            run: Callback::new(move |()| open.run(to.clone())),
+        };
+        let mut items = Vec::new();
+        places.with(|places| {
+            for place in places {
+                for row in &place.sessions {
+                    let opened = Opened {
+                        via: row.via.clone(),
+                        session_id: herder_protocol::SessionId::new(row.id.clone()),
+                    };
+                    let mut detail = vec![fleet::status_text(row.status).to_owned(), place.name.clone()];
+                    if let Some((_, project)) = &row.project {
+                        detail.push(project.clone());
+                    }
+                    items.push(Item {
+                        title: row.title.clone(),
+                        detail: detail.join(" · "),
+                        kind: "Session",
+                        run: Callback::new(move |()| open_session.run(opened.clone())),
+                    });
+                }
+            }
+        });
+        projects.with(|projects| {
+            for project in projects {
+                let id = project.project_id.clone();
+                items.push(Item {
+                    title: project.name.clone(),
+                    detail: String::new(),
+                    kind: "Project",
+                    run: Callback::new(move |()| open.run(Page::Project(id.clone()))),
+                });
+            }
+        });
+        places.with(|places| {
+            for place in places {
+                let host = place.host_id.clone();
+                items.push(Item {
+                    title: place.name.clone(),
+                    detail: String::new(),
+                    kind: "Machine",
+                    run: Callback::new(move |()| open.run(Page::Machine(host.clone()))),
+                });
+            }
+        });
+        items.extend([
+            go("New session", Page::New),
+            go("Board", Page::Board),
+            go("Chats", Page::Chats),
+            go("Skills", Page::Skills),
+            go("Hub", Page::Hub),
+            go("People", Page::People(None)),
+            go("You", Page::You),
+            go("Add machine", Page::Add),
+            go("Keyboard shortcuts", Page::Shortcuts),
+        ]);
+        if owner.get() {
+            items.push(go("Integrations", Page::Integrations));
+        }
+        items
+    });
     let activity_panel = move || {
         activity.get().then(|| {
             view! {
@@ -444,6 +538,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     view! {
         {cheat}
         {activity_panel}
+        <crate::palette::Palette shown=palette items=palette_items />
         {leave_demo.map(|leave| view! { <DemoBanner leave=leave /> })}
         <div class="shell" node_ref=shell class:content-open=move || content.get() class:demo=leave_demo.is_some()>
             <Sidebar
@@ -458,9 +553,20 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 bots=bots
                 cheat_sheet=cheat_sheet
                 stalled=stalled
+                palette=palette
             >
                 <ActivityRow ctx=row_ctx.clone() open=Callback::new(move |()| activity.set(true)) />
             </Sidebar>
+            <Show when=move || split.get()>
+                <section class="list-pane" aria-label="Board">
+                    <header class="pane-header">
+                        <h1>"Board"</h1>
+                    </header>
+                    <div class="pane-body">
+                        <Board listed=board sort=board_sort agent=agent open=open_session />
+                    </div>
+                </section>
+            </Show>
             <main class="content">
                 <Show when=headed>
                     <header class="pane-header">
@@ -497,6 +603,8 @@ fn Sidebar(
     bots: Signal<bool>,
     cheat_sheet: RwSignal<bool>,
     stalled: Callback<Option<HostId>>,
+    /// Whether the search box shows.
+    palette: RwSignal<bool>,
     /// The Activity row, at the foot.
     children: Children,
 ) -> impl IntoView {
@@ -510,6 +618,21 @@ fn Sidebar(
                 .collect::<Vec<_>>()
         })
     });
+    // The workspace tools fold away; their own page keeps them open.
+    let workspace = RwSignal::new(kept_workspace());
+    let workspace_open = move || {
+        workspace.get()
+            || matches!(
+                page.get(),
+                Page::Integrations
+                    | Page::BotSessions
+                    | Page::Skills
+                    | Page::Jobs(_)
+                    | Page::Job(..)
+                    | Page::People(_)
+            )
+            || (hub_section(&page.get()).is_some() && !matches!(page.get(), Page::Machine(_) | Page::Add))
+    };
     let project_rows = move || {
         projects
             .get()
@@ -528,7 +651,7 @@ fn Sidebar(
                             data-project=id.to_string()
                             on:click=move |_| open.run(Page::Project(id.clone()))
                         >
-                            <span class="row-icon" aria-hidden="true">"▤"</span>
+                            <span class="project-letter" aria-hidden="true">{project_letter(&project.name)}</span>
                             <span class="row-name">{project.name.clone()}</span>
                             {(project.waiting > 0)
                                 .then(|| view! { <span class="badge needs-you">{project.waiting}</span> })}
@@ -601,6 +724,11 @@ fn Sidebar(
                 <span class="brand-mark" aria-hidden="true"></span>
                 <span class="brand">"herder"</span>
             </div>
+            <button class="search-row" data-action="search" on:click=move |_| palette.set(true)>
+                <Icon name="search" />
+                <span>"Search"</span>
+                <kbd>"Ctrl K"</kbd>
+            </button>
             {agent_row}
             <ul class="rows">
                 <li>
@@ -610,7 +738,7 @@ fn Sidebar(
                         data-action="new-session"
                         on:click=move |_| open.run(Page::New)
                     >
-                        <span class="row-icon" aria-hidden="true">"✎"</span>
+                        <span class="row-icon" aria-hidden="true"><Icon name="edit" /></span>
                         <span class="row-name">"New session"</span>
                     </button>
                 </li>
@@ -621,7 +749,7 @@ fn Sidebar(
                         data-action="board"
                         on:click=move |_| open.run(Page::Board)
                     >
-                        <span class="row-icon" aria-hidden="true">"☰"</span>
+                        <span class="row-icon" aria-hidden="true"><Icon name="board" /></span>
                         <span class="row-name">"Board"</span>
                     </button>
                 </li>
@@ -632,88 +760,8 @@ fn Sidebar(
                         data-action="chats"
                         on:click=move |_| open.run(Page::Chats)
                     >
-                        <span class="row-icon" aria-hidden="true">"◌"</span>
+                        <span class="row-icon" aria-hidden="true"><Icon name="chat" /></span>
                         <span class="row-name">"Chats"</span>
-                    </button>
-                </li>
-                <Show when=move || owner.get()>
-                    <li>
-                        <button
-                            class="row"
-                            class:selected=move || page.get() == Page::Integrations
-                            data-action="integrations"
-                            on:click=move |_| open.run(Page::Integrations)
-                        >
-                            <span class="row-icon" aria-hidden="true">"⌘"</span>
-                            <span class="row-name">"Integrations"</span>
-                        </button>
-                    </li>
-                </Show>
-                <Show when=move || bots.get()>
-                    <li>
-                        <button
-                            class="row"
-                            class:selected=move || page.get() == Page::BotSessions
-                            data-action="bot-sessions"
-                            on:click=move |_| open.run(Page::BotSessions)
-                        >
-                            <span class="row-icon" aria-hidden="true">"☺"</span>
-                            <span class="row-name">"Bots"</span>
-                        </button>
-                    </li>
-                </Show>
-                <li>
-                    <button
-                        class="row"
-                        class:selected=move || page.get() == Page::Skills
-                        data-action="skills"
-                        on:click=move |_| open.run(Page::Skills)
-                    >
-                        <span class="row-icon" aria-hidden="true">"✦"</span>
-                        <span class="row-name">"Skills"</span>
-                    </button>
-                </li>
-                <li>
-                    <button
-                        class="row"
-                        // A machine's page and Add machine mark their own rows instead.
-                        class:selected=move || {
-                            let page = page.get();
-                            hub_section(&page).is_some()
-                                && !matches!(page, Page::Machine(_) | Page::Add)
-                        }
-                        data-action="hub"
-                        on:click=move |_| open.run(Page::Hub)
-                    >
-                        <span class="row-icon" aria-hidden="true">"◎"</span>
-                        <span class="row-name">"Hub"</span>
-                    </button>
-                </li>
-                <Show when=move || hubs.with(|h| !h.is_empty())>
-                    <li>
-                        <button
-                            class="row"
-                            class:selected=move || matches!(page.get(), Page::Jobs(_) | Page::Job(..))
-                            data-action="jobs"
-                            on:click=move |_| open.run(Page::Jobs(match &hubs.get()[..] {
-                                [one] => Some(one.clone()),
-                                _ => None,
-                            }))
-                        >
-                            <span class="row-icon" aria-hidden="true">"◷"</span>
-                            <span class="row-name">"Scheduled jobs"</span>
-                        </button>
-                    </li>
-                </Show>
-                <li>
-                    <button
-                        class="row"
-                        class:selected=move || page.get() == Page::People(None)
-                        data-action="people"
-                        on:click=move |_| open.run(Page::People(None))
-                    >
-                        <span class="row-icon" aria-hidden="true">"☺"</span>
-                        <span class="row-name">"People"</span>
                     </button>
                 </li>
             </ul>
@@ -723,7 +771,115 @@ fn Sidebar(
             </Show>
             <h2 class="section-heading">"Machines"</h2>
             <ul class="rows machines">{rows}</ul>
+            <h2 class="section-heading">
+                "Workspace"
+                <button
+                    class="group-toggle"
+                    aria-expanded=move || workspace_open().to_string()
+                    aria-controls="workspace-rows"
+                    aria-label=move || if workspace_open() { "Hide workspace tools" } else { "Show workspace tools" }
+                    data-action="workspace"
+                    on:click=move |_| {
+                        let open = !workspace_open();
+                        workspace.set(open);
+                        keep_workspace(open);
+                    }
+                >
+                    <Icon name="chev-d" />
+                </button>
+            </h2>
+            <div class="fold" class:open=workspace_open>
+                <ul class="rows workspace" id="workspace-rows">
+                    <Show when=move || owner.get()>
+                        <li>
+                            <button
+                                class="row"
+                                class:selected=move || page.get() == Page::Integrations
+                                data-action="integrations"
+                                on:click=move |_| open.run(Page::Integrations)
+                            >
+                                <span class="row-icon" aria-hidden="true"><Icon name="plug" /></span>
+                                <span class="row-name">"Integrations"</span>
+                            </button>
+                        </li>
+                    </Show>
+                    <Show when=move || bots.get()>
+                        <li>
+                            <button
+                                class="row"
+                                class:selected=move || page.get() == Page::BotSessions
+                                data-action="bot-sessions"
+                                on:click=move |_| open.run(Page::BotSessions)
+                            >
+                                <span class="row-icon" aria-hidden="true"><Icon name="bot" /></span>
+                                <span class="row-name">"Bots"</span>
+                            </button>
+                        </li>
+                    </Show>
+                    <li>
+                        <button
+                            class="row"
+                            class:selected=move || page.get() == Page::Skills
+                            data-action="skills"
+                            on:click=move |_| open.run(Page::Skills)
+                        >
+                            <span class="row-icon" aria-hidden="true"><Icon name="spark" /></span>
+                            <span class="row-name">"Skills"</span>
+                        </button>
+                    </li>
+                    <li>
+                        <button
+                            class="row"
+                            // A machine's page and Add machine mark their own rows instead.
+                            class:selected=move || {
+                                let page = page.get();
+                                hub_section(&page).is_some()
+                                    && !matches!(page, Page::Machine(_) | Page::Add)
+                            }
+                            data-action="hub"
+                            on:click=move |_| open.run(Page::Hub)
+                        >
+                            <span class="row-icon" aria-hidden="true"><Icon name="hub" /></span>
+                            <span class="row-name">"Hub"</span>
+                        </button>
+                    </li>
+                    <Show when=move || hubs.with(|h| !h.is_empty())>
+                        <li>
+                            <button
+                                class="row"
+                                class:selected=move || matches!(page.get(), Page::Jobs(_) | Page::Job(..))
+                                data-action="jobs"
+                                on:click=move |_| open.run(Page::Jobs(match &hubs.get()[..] {
+                                    [one] => Some(one.clone()),
+                                    _ => None,
+                                }))
+                            >
+                                <span class="row-icon" aria-hidden="true"><Icon name="clock" /></span>
+                                <span class="row-name">"Scheduled jobs"</span>
+                            </button>
+                        </li>
+                    </Show>
+                    <li>
+                        <button
+                            class="row"
+                            class:selected=move || page.get() == Page::People(None)
+                            data-action="people"
+                            on:click=move |_| open.run(Page::People(None))
+                        >
+                            <span class="row-icon" aria-hidden="true"><Icon name="people" /></span>
+                            <span class="row-name">"People"</span>
+                        </button>
+                    </li>
+                </ul>
+            </div>
             <div class="sidebar-foot">
+                <p class="credit secondary-text">
+                    "herder-ck, based on "
+                    <a href="https://github.com/herder-sh/herder" target="_blank" rel="noopener">"herder"</a>
+                    " by Tomas Achmedovas"
+                </p>
+                <ThemeSwitch />
+                <crate::notify::NotifyRow />
                 <StalledWork ctx=ctx.clone() open=stalled />
                 {children()}
                 <button
@@ -732,7 +888,7 @@ fn Sidebar(
                     data-action="you"
                     on:click=move |_| open.run(Page::You)
                 >
-                    <span class="row-icon" aria-hidden="true">"◉"</span>
+                    <span class="row-icon" aria-hidden="true"><Icon name="user" /></span>
                     <span class="row-name">"You"</span>
                 </button>
                 <button
@@ -741,7 +897,7 @@ fn Sidebar(
                     data-action="add-machine"
                     on:click=move |_| open.run(Page::Add)
                 >
-                    <span class="row-icon" aria-hidden="true">"+"</span>
+                    <span class="row-icon" aria-hidden="true"><Icon name="server" /></span>
                     <span class="row-name">"Add machine"</span>
                 </button>
                 <button
@@ -750,12 +906,36 @@ fn Sidebar(
                     data-action="cheat-sheet"
                     on:click=move |_| cheat_sheet.set(true)
                 >
-                    <span class="row-icon" aria-hidden="true">"⌨"</span>
+                    <span class="row-icon" aria-hidden="true"><Icon name="keys" /></span>
                     <span class="row-name">"Keyboard shortcuts"</span>
                 </button>
             </div>
         </nav>
     }
+}
+
+/// Where this browser keeps whether the workspace tools are shown.
+const WORKSPACE_OPEN: &str = "herder.workspaceOpen";
+
+fn kept_workspace() -> bool {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(WORKSPACE_OPEN).ok().flatten())
+        .is_some_and(|open| open == "true")
+}
+
+fn keep_workspace(open: bool) {
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(WORKSPACE_OPEN, if open { "true" } else { "false" });
+    }
+}
+
+/// Whether the window is wide enough for three panes: a monitor's, not a laptop's.
+fn is_wide() -> bool {
+    web_sys::window()
+        .and_then(|w| w.inner_width().ok())
+        .and_then(|width| width.as_f64())
+        .is_some_and(|width| width >= 1700.0)
 }
 
 /// The machines, or the one `only` names, each with its sessions; a session opens.

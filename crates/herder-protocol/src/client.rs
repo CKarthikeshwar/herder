@@ -402,6 +402,14 @@ pub enum CommandBody {
         /// The answer.
         decision: ApprovalDecision,
     },
+    /// Allow a pending approval request as the user, and every later request of the session
+    /// that asks for exactly the same thing, until its daemon restarts.
+    AllowForSession {
+        /// Target session.
+        session_id: SessionId,
+        /// Request to allow.
+        approval_id: ApprovalId,
+    },
     /// Answer a pending question as the user, whoever it is routed to.
     AnswerQuestion {
         /// Session that asked.
@@ -648,6 +656,34 @@ pub enum CommandBody {
     SetHubWork {
         /// The settings, replacing the host's.
         settings: crate::HubWorkSettings,
+    },
+    /// The session's browser, the one its agent drives with the `browser_*` tools, as it shows
+    /// now: answered with `browser_view`, holding the latest picture of its page when it
+    /// changed since the picture numbered `after`, else none, waiting a moment for a new one.
+    /// It changes nothing, so a resend is answered afresh.
+    ViewBrowser {
+        /// Target session.
+        session_id: SessionId,
+        /// The number of the picture the client shows; 0 for none.
+        #[serde(default)]
+        after: u64,
+    },
+    /// Act in the session's browser as a person would: click, type, press a key, scroll or
+    /// open an address. Refused when the session's agent opened no browser.
+    BrowserInput {
+        /// Target session.
+        session_id: SessionId,
+        /// What to do.
+        input: crate::BrowserInput,
+    },
+    /// A screenshot the session's agent took with `browser_screenshot`, by the number its
+    /// result names: answered with `browser_shot`, without a picture once it is gone. It
+    /// changes nothing, so a resend is answered afresh.
+    BrowserShot {
+        /// Target session.
+        session_id: SessionId,
+        /// The screenshot's number.
+        number: u32,
     },
     /// List a folder on the host, to pick a repository; owners only. Answered with
     /// `directory`. It changes nothing, so a resend is answered afresh.

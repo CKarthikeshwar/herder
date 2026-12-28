@@ -293,7 +293,7 @@ struct ComposerBox<Footer: View>: View {
 
     /// The modes in the order the permissions section lists them. Computed: a generic type
     /// cannot hold a static stored property.
-    private static var permissionModes: [PermissionMode] { [.readOnly, .ask, .autoEdit, .fullAccess] }
+    private static var permissionModes: [PermissionMode] { [.readOnly, .ask, .autoEdit, .auto, .fullAccess] }
 
     /// What the agent may do without asking, as the model menu's last section.
     private var permissionsSection: SettingsSection {

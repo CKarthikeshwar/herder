@@ -771,13 +771,19 @@ fn node_global(resolved: &Path) -> Option<InstallRecipe> {
 
 /// `name` on the daemon's `PATH`: an executable file in one of its absolute directories.
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
+    // Windows tells a program by its extension: an installer's `.exe`, or npm's `.cmd`.
+    let names = if cfg!(windows) {
+        vec![format!("{name}.exe"), format!("{name}.cmd")]
+    } else {
+        vec![name.to_owned()]
+    };
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|program| {
-            std::fs::metadata(program)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            std::fs::metadata(program).is_ok_and(|meta| {
+                meta.is_file() && (cfg!(windows) || crate::sys::fs::is_executable(&meta))
+            })
         })
 }
 

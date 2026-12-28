@@ -63,7 +63,7 @@ struct HubWorkSection: View {
 
     static let caption = "Scheduled jobs and agents’ work your hub sends to this machine."
     static let alwaysOnHint = "On around the clock: runs scheduled jobs and personal agents"
-    static let modes: [PermissionMode] = [.readOnly, .ask, .autoEdit, .fullAccess]
+    static let modes: [PermissionMode] = [.readOnly, .ask, .autoEdit, .auto, .fullAccess]
 
     init(fleet: Fleet, machine: Machine) {
         self.init(machine: machine, work: MachineHubWork(fleet: fleet, hostId: machine.hostId))

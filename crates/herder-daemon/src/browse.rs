@@ -20,6 +20,22 @@ pub(crate) fn absolute(path: &str) -> Result<PathBuf, ErrorInfo> {
 /// The entries of the folder at `path`, ordered by name; blocks on the file system. Entries
 /// whose name is not UTF-8 are left out, as the protocol carries strings.
 pub(crate) fn list(path: &str) -> Result<CommandResult, ErrorInfo> {
+    // Windows has no single root: its drives stand in for the folders of `/`.
+    if path.trim_end_matches(['/', '\\']).is_empty()
+        && let Some(drives) = crate::sys::fs::client_root()
+    {
+        return Ok(CommandResult::Directory {
+            path: "/".to_owned(),
+            entries: drives
+                .into_iter()
+                .map(|name| DirectoryEntry {
+                    is_repo: false,
+                    is_dir: true,
+                    name,
+                })
+                .collect(),
+        });
+    }
     let dir = absolute(path)?;
     let shown = || dir.display().to_string();
     let entries = std::fs::read_dir(&dir).map_err(|err| match err.kind() {
@@ -56,10 +72,13 @@ pub(crate) fn list(path: &str) -> Result<CommandResult, ErrorInfo> {
         });
     }
     listed.sort_by(|a, b| a.name.cmp(&b.name));
-    let path = dir
-        .into_os_string()
-        .into_string()
-        .map_err(|_| error(ErrorCode::BadRequest, "the path is not UTF-8".to_owned()))?;
+    if dir.to_str().is_none() {
+        return Err(error(
+            ErrorCode::BadRequest,
+            "the path is not UTF-8".to_owned(),
+        ));
+    }
+    let path = crate::sys::fs::to_client_path(&dir);
     Ok(CommandResult::Directory {
         path,
         entries: listed,

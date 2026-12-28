@@ -145,7 +145,7 @@ pub use trackers::{
     TaskState, Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList,
     TrackerProject, TrackerTask,
 };
-pub use types::{PermissionMode, Provider, clean_summary, clean_title};
+pub use types::{BrowserFrame, BrowserInput, PermissionMode, Provider, clean_summary, clean_title};
 pub use usage::{
     FailoverTotal, HubFailoverTotal, HubUsageTotal, TurnUsage, UsagePeriod, UsageTotal,
 };

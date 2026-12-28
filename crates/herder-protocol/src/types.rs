@@ -105,6 +105,64 @@ pub enum PermissionMode {
     Ask,
     /// Edits files freely; asks before commands.
     AutoEdit,
+    /// A classifier approves what is safe and holds back what is not, instead of a person.
+    /// Between [`Self::AutoEdit`] and [`Self::FullAccess`]; an agent without one runs it as
+    /// the closest mode it has.
+    Auto,
     /// Does anything without asking.
     FullAccess,
+}
+
+/// Something a person does in a session's browser.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BrowserInput {
+    /// Click at a point of the page, in its CSS pixels from its top left.
+    Click {
+        /// From the left.
+        x: f64,
+        /// From the top.
+        y: f64,
+    },
+    /// Type text where the focus is.
+    Type {
+        /// The text.
+        text: String,
+    },
+    /// Press a key: Enter, Tab, Escape, Backspace, an arrow, PageUp or PageDown.
+    Key {
+        /// The key, as the browser names it.
+        key: String,
+    },
+    /// Scroll by pixels; negative scrolls up.
+    Scroll {
+        /// How far.
+        dy: i64,
+    },
+    /// Open an address.
+    Open {
+        /// The address.
+        url: String,
+    },
+    /// Go back to the previous page.
+    Back,
+    /// Point at the element at a point of the page, in its CSS pixels from its top left,
+    /// without clicking it: answered with `browser_picked`, describing it.
+    Pick {
+        /// From the left.
+        x: f64,
+        /// From the top.
+        y: f64,
+    },
+}
+
+/// A picture of a session's browser page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BrowserFrame {
+    /// The picture, a JPEG.
+    pub data: crate::Bytes,
+    /// The page's width in CSS pixels, which clicks are measured in.
+    pub width: u32,
+    /// The page's height in CSS pixels.
+    pub height: u32,
 }

@@ -747,6 +747,36 @@ pub enum CommandResult {
         /// The events.
         events: Vec<Event>,
     },
+    /// A session's browser, answering `view_browser`.
+    BrowserView {
+        /// Whether the session's agent has a browser open.
+        open: bool,
+        /// The number of the latest picture; 0 while there is none.
+        seq: u64,
+        /// The latest picture, when it is newer than the one the client named.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frame: Option<crate::BrowserFrame>,
+        /// The page's address.
+        #[serde(default)]
+        url: String,
+        /// The page's title.
+        #[serde(default)]
+        title: String,
+    },
+    /// The element a person pointed at in a session's browser, described for a prompt: its
+    /// tag, name or text, and where it sits in the page.
+    BrowserPicked {
+        /// The page's address.
+        url: String,
+        /// The element, in a few lines.
+        description: String,
+    },
+    /// A screenshot the session's agent took, as a PNG; none once it is gone.
+    BrowserShot {
+        /// The picture.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frame: Option<crate::BrowserFrame>,
+    },
     /// A folder's entries, answering `list_directory`.
     Directory {
         /// The folder, as an absolute path with `~` expanded.

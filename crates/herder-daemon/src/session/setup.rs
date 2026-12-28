@@ -1,17 +1,15 @@
 //! A project's setup command, run once in each new session worktree.
 
 use std::ffi::OsString;
-use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use tokio::io::AsyncReadExt;
-use tokio::net::unix::pipe;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
+
+use crate::sys;
 
 /// How much of the command's output is kept: its tail, in bytes.
 const OUTPUT_MAX: usize = 64 * 1024;
@@ -76,7 +74,8 @@ async fn run_inner(
 ) -> std::io::Result<Outcome> {
     let (reader, writer) = std::io::pipe()?;
     let mut child = {
-        let shell = [OsString::from("sh"), "-c".into(), command.into()];
+        let (shell, flag) = sys::shell();
+        let shell = [shell, flag.into(), OsString::from(command)];
         let mut argv = launcher.iter().chain(&shell);
         let program = argv.next().unwrap_or(&shell[0]);
         // The command keeps the pipe's write end until it is dropped, after the spawn: only
@@ -88,12 +87,12 @@ async fn run_inner(
             .stdin(Stdio::null())
             .stderr(writer.try_clone()?)
             .stdout(writer)
-            // Its own group, so a timeout kills whatever it started too.
-            .process_group(0)
             .kill_on_drop(true);
+        // Its own group, so a timeout kills whatever it started too.
+        sys::process::own_group(&mut cmd);
         cmd.spawn()?
     };
-    let mut output = pipe::Receiver::from_owned_fd(OwnedFd::from(reader))?;
+    let mut output = sys::async_pipe(reader)?;
     let mut tail = Vec::new();
     let mut chunk = [0; 8192];
     let mut open = true;
@@ -111,9 +110,8 @@ async fn run_inner(
         }
     };
     if !matches!(ended, Ended::Exited(_)) {
-        if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-            // The group is gone already when its last process exited meanwhile.
-            let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
+        if let Some(pid) = child.id() {
+            sys::process::kill_tree(pid);
         }
         let _ = child.wait().await;
     }

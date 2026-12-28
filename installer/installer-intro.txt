@@ -1,0 +1,12 @@
+herder-ck runs Claude Code for you in the background, in sessions you start, watch and steer from one window.
+
+herder-ck is a modified version of herder (https://github.com/herder-sh/herder), created by Tomas Achmedovas with the herder contributors, made to run on Windows by C. Karthikeshwar. It is not made or supported by the herder project: report problems at https://github.com/CKarthikeshwar/herder/issues.
+
+What this installs, for your Windows user only (no administrator rights needed):
+  - herder-ck, in %LOCALAPPDATA%\Programs\herder-ck
+  - a Start menu entry, and an icon by the clock at sign-in
+  - herder's background service, which keeps your sessions running when the window is closed
+
+herder-ck also needs Git and Claude Code. The installer tells you at the end if either is missing.
+
+Your sessions and settings are kept when you update or uninstall.

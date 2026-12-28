@@ -734,10 +734,11 @@ pub fn provider_name(provider: &Provider) -> String {
 }
 
 /// The permission modes a bot's new threads may run with, in order.
-pub const MODES: [PermissionMode; 4] = [
+pub const MODES: [PermissionMode; 5] = [
     PermissionMode::ReadOnly,
     PermissionMode::Ask,
     PermissionMode::AutoEdit,
+    PermissionMode::Auto,
     PermissionMode::FullAccess,
 ];
 
@@ -746,6 +747,7 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "Read only",
         PermissionMode::Ask => "Ask",
         PermissionMode::AutoEdit => "Auto edit",
+        PermissionMode::Auto => "Auto",
         PermissionMode::FullAccess => "Full access",
     }
 }

@@ -610,6 +610,12 @@ button.big {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  overflow-y: auto;
+}
+
+.picker-panel.below {
+  bottom: auto;
+  top: calc(100% + 8px);
 }
 
 .picker-panel select {

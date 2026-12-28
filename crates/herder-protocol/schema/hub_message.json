@@ -2955,6 +2955,11 @@
           "const": "auto_edit"
         },
         {
+          "description": "A classifier approves what is safe and holds back what is not, instead of a person.\nBetween [`Self::AutoEdit`] and [`Self::FullAccess`]; an agent without one runs it as\nthe closest mode it has.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
           "description": "Does anything without asking.",
           "type": "string",
           "const": "full_access"

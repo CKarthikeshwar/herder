@@ -62,11 +62,11 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
+use crate::sys::fs::{is_executable, remove_file_or_link, set_mode, symlink};
 use herder_protocol::{
     AccountId, AccountSkills, Bytes, CommandBody, CommandResult, ErrorCode, ErrorInfo, HubSkill,
     LibrarySkill, MAX_SKILL_BYTES, Provider, ProviderReload, SessionId, SessionSkill, SkillFile,
@@ -845,12 +845,29 @@ fn put_dir(library: &Path, name: &str, files: &[SkillFile]) -> Result<(), ErrorI
         return Err(err);
     }
     let dir = library.join(name);
-    remove_dir(&old).map_err(internal)?;
-    if dir.exists() {
-        fs::rename(&dir, &old).map_err(internal)?;
+    let swapped = (|| {
+        remove_dir(&old)?;
+        let moved = dir.exists();
+        if moved {
+            crate::sys::fs::rename(&dir, &old)?;
+        }
+        crate::sys::fs::rename(&fresh, &dir).inspect_err(|_| {
+            // Put the old folder back rather than leave the skill without one.
+            if moved {
+                let _ = crate::sys::fs::rename(&old, &dir);
+            }
+        })
+    })();
+    if let Err(err) = swapped {
+        let _ = remove_dir(&fresh);
+        return Err(internal(err));
     }
-    fs::rename(&fresh, &dir).map_err(internal)?;
-    remove_dir(&old).map_err(internal)
+    // The new folder is in place. On Windows the old one stays while a CLI still has one of
+    // its files open; the next replace of this skill removes it.
+    if let Err(err) = remove_dir(&old) {
+        tracing::warn!(skill = name, "cannot remove the old folder yet: {err}");
+    }
+    Ok(())
 }
 
 /// The names of every skill folder in the library at `dir`, with or without a `SKILL.md`.
@@ -879,7 +896,7 @@ fn write_files(dir: &Path, files: &[SkillFile]) -> Result<(), ErrorInfo> {
         }
         fs::write(&path, &file.data.0).map_err(internal)?;
         let mode = if file.executable { 0o755 } else { 0o644 };
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).map_err(internal)?;
+        set_mode(&path, mode).map_err(internal)?;
     }
     Ok(())
 }
@@ -901,7 +918,7 @@ fn read_files(dir: &Path) -> std::io::Result<Vec<SkillFile>> {
             if kind.is_dir() {
                 walk(&entry.path(), &format!("{path}/"), files)?;
             } else {
-                let executable = entry.metadata()?.permissions().mode() & 0o111 != 0;
+                let executable = is_executable(&entry.metadata()?);
                 files.push(SkillFile {
                     path,
                     data: Bytes(fs::read(entry.path())?),
@@ -1006,7 +1023,7 @@ fn sync_links(dir: &Path, library: &Path, enabled: &[(String, String)]) -> std::
             if entry.file_type()?.is_dir() {
                 fs::remove_dir_all(path)?;
             } else {
-                fs::remove_file(path)?;
+                remove_file_or_link(&path)?;
             }
         }
     }

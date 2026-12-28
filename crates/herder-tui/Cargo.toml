@@ -15,7 +15,6 @@ herder-client-core.workspace = true
 herder-protocol.workspace = true
 image.workspace = true
 jiff.workspace = true
-nix.workspace = true
 nucleo-matcher.workspace = true
 ratatui.workspace = true
 ratatui-textarea.workspace = true
@@ -37,3 +36,9 @@ tokio-util.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+crossterm_winapi = "0.9"

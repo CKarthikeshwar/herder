@@ -8,8 +8,8 @@
 //! dir is read or written, credentials least of all. Directories created on the way are
 //! owner-only; an existing copy is replaced, since the old account's is the newer.
 
+use crate::sys::fs::DirBuilderExt;
 use std::fs::DirBuilder;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};

@@ -829,6 +829,19 @@ pub struct CallToolResult {
     /// Whether the call failed.
     #[serde(default)]
     pub is_error: bool,
+    /// Pictures that follow the text in `content`, as MCP image blocks: the MCP server adds
+    /// them when it answers, as `content` here holds text only.
+    #[serde(skip)]
+    pub images: Vec<ImageContent>,
+}
+
+/// An MCP image content block's picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageContent {
+    /// The picture, in base64.
+    pub data: String,
+    /// Its type, e.g. `image/png`.
+    pub mime_type: String,
 }
 
 /// MCP text content block.
@@ -849,6 +862,7 @@ impl CallToolResult {
             }],
             structured_content: Some(value),
             is_error: false,
+            images: Vec::new(),
         })
     }
 }
@@ -867,6 +881,7 @@ impl From<ToolError> for CallToolResult {
             content: vec![TextContent { text }],
             structured_content: None,
             is_error: true,
+            images: Vec::new(),
         }
     }
 }

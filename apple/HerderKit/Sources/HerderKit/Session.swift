@@ -1098,6 +1098,7 @@ extension PermissionMode {
         case .readOnly: "Read only"
         case .ask: "Ask"
         case .autoEdit: "Auto edit"
+        case .auto: "Auto"
         case .fullAccess: "Full access"
         }
     }

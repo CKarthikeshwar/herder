@@ -359,10 +359,8 @@ fn endpoint(text: &str, port: u16) -> Result<String, String> {
 
 /// Writes `contents` to `path`, readable by this user only.
 fn write(path: &Path, contents: &[u8]) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     crate::config::write_atomically(path, contents)
-        .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)))
+        .and_then(|()| crate::sys::fs::set_mode(path, 0o600))
         .with_context(|| format!("writing {}", path.display()))
 }
 

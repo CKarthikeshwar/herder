@@ -7,12 +7,15 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
+use crate::board::project_letter;
+use crate::icons::Icon;
 use crate::composer::{Attached, Composer, ModelPicker};
 use crate::fleet::{self, Target};
 use crate::session_view::Opened;
 use crate::starting;
 
-/// New session: one row per project of each connected machine, then a chat on each, with a
+/// New session: one row per project, with a button for each connected machine it is on, then
+/// one for a chat on each, with a
 /// search once there are many, and Add project for a folder that is none yet. A row opens its
 /// draft.
 // screen: new-session
@@ -38,24 +41,58 @@ pub fn NewSession(ctx: Ctx, pick: Callback<Target>, add_project: Callback<()>) -
             }
             .into_any();
         }
-        let rows = shown
+        // One row a project name, or the chats, with a button for each machine it is on: each
+        // machine names its own copy of a project.
+        let mut groups: Vec<(bool, String, Vec<Target>)> = Vec::new();
+        for target in shown {
+            let chat = target.project_id.is_none();
+            match groups.iter_mut().find(|(c, title, _)| *c == chat && *title == target.title) {
+                Some((_, _, on)) => on.push(target),
+                None => groups.push((chat, target.title.clone(), vec![target])),
+            }
+        }
+        let rows = groups
             .into_iter()
-            .map(|target| {
-                let chat = target.project_id.is_none();
-                let (title, machine) = (target.title.clone(), target.machine.clone());
-                let id = target
-                    .project_id
-                    .as_ref()
-                    .map_or_else(|| format!("chat:{}", target.host_id), ToString::to_string);
+            .map(|(chat, title, on)| {
+                let badge = if chat {
+                    view! { <span class="project-letter" aria-hidden="true"><Icon name="chat" /></span> }.into_any()
+                } else {
+                    view! { <span class="project-letter" aria-hidden="true">{project_letter(&title)}</span> }.into_any()
+                };
+                let line = match on.len() {
+                    1 => "On 1 machine".to_owned(),
+                    n => format!("On {n} machines"),
+                };
+                let buttons = on
+                    .into_iter()
+                    .map(|target| {
+                        let id = target
+                            .project_id
+                            .as_ref()
+                            .map_or_else(|| format!("chat:{}", target.host_id), ToString::to_string);
+                        let machine = target.machine.clone();
+                        let label = format!("Start {} on {machine}", target.title);
+                        view! {
+                            <button
+                                class="machine-pick"
+                                data-target=id
+                                aria-label=label
+                                on:click=move |_| pick.run(target.clone())
+                            >
+                                <span class="reach online" aria-hidden="true"></span>
+                                {machine}
+                            </button>
+                        }
+                    })
+                    .collect_view();
                 view! {
-                    <li class="session">
-                        <button class="task-row" data-target=id on:click=move |_| pick.run(target.clone())>
-                            <span class="row-icon" aria-hidden="true">{if chat { "◌" } else { "▤" }}</span>
-                            <span class="task-text">
-                                <span class="session-title">{title}</span>
-                                <span class="task-line secondary-text">{machine}</span>
-                            </span>
-                        </button>
+                    <li class="session target-row">
+                        {badge}
+                        <span class="task-text">
+                            <span class="session-title">{title}</span>
+                            <span class="task-line secondary-text">{line}</span>
+                        </span>
+                        <span class="machine-picks">{buttons}</span>
                     </li>
                 }
             })
@@ -77,7 +114,7 @@ pub fn NewSession(ctx: Ctx, pick: Callback<Target>, add_project: Callback<()>) -
             <ul class="sessions card">
                 <li class="session">
                     <button class="task-row" data-action="new-project" on:click=move |_| add_project.run(())>
-                        <span class="row-icon" aria-hidden="true">"+"</span>
+                        <span class="project-letter" aria-hidden="true"><Icon name="plus" /></span>
                         <span class="task-text">
                             <span class="session-title">"Add project…"</span>
                             <span class="task-line secondary-text">"A repository or folder on a machine"</span>

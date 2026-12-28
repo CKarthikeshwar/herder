@@ -4,8 +4,8 @@
 //! A LaunchAgent rather than a LaunchDaemon: it runs as the user in their login session, where
 //! the vendor CLIs find their logins in the user's keychain.
 
+use crate::sys::fs::OpenOptionsExt;
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::Duration;
@@ -152,7 +152,7 @@ pub fn log_path(home: &Path, service: &Service) -> PathBuf {
 
 /// The user's login session, which LaunchAgents run in.
 fn domain() -> String {
-    format!("gui/{}", nix::unistd::getuid())
+    format!("gui/{}", crate::sys::process::uid())
 }
 
 /// The service labelled `label` in the user's login session.
@@ -214,7 +214,7 @@ pub fn settle_app_agent(service: &Service, exe: &Path) -> Result<()> {
         .append(true)
         .open(&log)
         .with_context(|| format!("opening {}", log.display()))?;
-    let err = std::os::unix::process::CommandExt::exec(
+    let err = crate::sys::process::replace(
         Command::new(exe)
             .args(std::env::args_os().skip(1))
             .env("PATH", path)
@@ -236,7 +236,7 @@ fn write_private(path: &Path, contents: &str) -> Result<()> {
         .open(path)
         .with_context(|| format!("writing {}", path.display()))?;
     // `mode` applies only to a new file.
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+    crate::sys::fs::set_file_mode(&file, 0o600)
         .and_then(|()| file.write_all(contents.as_bytes()))
         .with_context(|| format!("writing {}", path.display()))
 }

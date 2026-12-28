@@ -2827,10 +2827,11 @@ impl BotPage {
         group.add(&model);
 
         // Permissions.
-        const MODES: [PermissionMode; 4] = [
+        const MODES: [PermissionMode; 5] = [
             PermissionMode::ReadOnly,
             PermissionMode::Ask,
             PermissionMode::AutoEdit,
+            PermissionMode::Auto,
             PermissionMode::FullAccess,
         ];
         let mut labels = vec!["Default".to_owned()];
@@ -3031,6 +3032,7 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "Read only",
         PermissionMode::Ask => "Ask",
         PermissionMode::AutoEdit => "Auto edit",
+        PermissionMode::Auto => "Auto",
         PermissionMode::FullAccess => "Full access",
     }
 }

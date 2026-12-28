@@ -640,6 +640,147 @@
         "display_name"
       ]
     },
+    "BrowserInput": {
+      "description": "Something a person does in a session's browser.",
+      "oneOf": [
+        {
+          "description": "Click at a point of the page, in its CSS pixels from its top left.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "click"
+            },
+            "x": {
+              "description": "From the left.",
+              "type": "number",
+              "format": "double"
+            },
+            "y": {
+              "description": "From the top.",
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "type",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "description": "Type text where the focus is.",
+          "type": "object",
+          "properties": {
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "type"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "description": "Press a key: Enter, Tab, Escape, Backspace, an arrow, PageUp or PageDown.",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The key, as the browser names it.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "key"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ]
+        },
+        {
+          "description": "Scroll by pixels; negative scrolls up.",
+          "type": "object",
+          "properties": {
+            "dy": {
+              "description": "How far.",
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": {
+              "type": "string",
+              "const": "scroll"
+            }
+          },
+          "required": [
+            "type",
+            "dy"
+          ]
+        },
+        {
+          "description": "Open an address.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "open"
+            },
+            "url": {
+              "description": "The address.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ]
+        },
+        {
+          "description": "Go back to the previous page.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "back"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Point at the element at a point of the page, in its CSS pixels from its top left,\nwithout clicking it: answered with `browser_picked`, describing it.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pick"
+            },
+            "x": {
+              "description": "From the left.",
+              "type": "number",
+              "format": "double"
+            },
+            "y": {
+              "description": "From the top.",
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "type",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
     "BrowserSessionId": {
       "description": "Opaque management identifier for a browser session on its issuing hub.",
       "type": "string"
@@ -1345,6 +1486,29 @@
           ]
         },
         {
+          "description": "Allow a pending approval request as the user, and every later request of the session\nthat asks for exactly the same thing, until its daemon restarts.",
+          "type": "object",
+          "properties": {
+            "approval_id": {
+              "description": "Request to allow.",
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "session_id": {
+              "description": "Target session.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "allow_for_session"
+            }
+          },
+          "required": [
+            "type",
+            "session_id",
+            "approval_id"
+          ]
+        },
+        {
           "description": "Answer a pending question as the user, whoever it is routed to.",
           "type": "object",
           "properties": {
@@ -1943,6 +2107,79 @@
           "required": [
             "type",
             "settings"
+          ]
+        },
+        {
+          "description": "The session's browser, the one its agent drives with the `browser_*` tools, as it shows\nnow: answered with `browser_view`, holding the latest picture of its page when it\nchanged since the picture numbered `after`, else none, waiting a moment for a new one.\nIt changes nothing, so a resend is answered afresh.",
+          "type": "object",
+          "properties": {
+            "after": {
+              "description": "The number of the picture the client shows; 0 for none.",
+              "type": "integer",
+              "format": "uint64",
+              "default": 0,
+              "minimum": 0
+            },
+            "session_id": {
+              "description": "Target session.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "view_browser"
+            }
+          },
+          "required": [
+            "type",
+            "session_id"
+          ]
+        },
+        {
+          "description": "Act in the session's browser as a person would: click, type, press a key, scroll or\nopen an address. Refused when the session's agent opened no browser.",
+          "type": "object",
+          "properties": {
+            "input": {
+              "description": "What to do.",
+              "$ref": "#/$defs/BrowserInput"
+            },
+            "session_id": {
+              "description": "Target session.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_input"
+            }
+          },
+          "required": [
+            "type",
+            "session_id",
+            "input"
+          ]
+        },
+        {
+          "description": "A screenshot the session's agent took with `browser_screenshot`, by the number its\nresult names: answered with `browser_shot`, without a picture once it is gone. It\nchanges nothing, so a resend is answered afresh.",
+          "type": "object",
+          "properties": {
+            "number": {
+              "description": "The screenshot's number.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "session_id": {
+              "description": "Target session.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_shot"
+            }
+          },
+          "required": [
+            "type",
+            "session_id",
+            "number"
           ]
         },
         {
@@ -6785,6 +7022,11 @@
           "description": "Edits files freely; asks before commands.",
           "type": "string",
           "const": "auto_edit"
+        },
+        {
+          "description": "A classifier approves what is safe and holds back what is not, instead of a person.\nBetween [`Self::AutoEdit`] and [`Self::FullAccess`]; an agent without one runs it as\nthe closest mode it has.",
+          "type": "string",
+          "const": "auto"
         },
         {
           "description": "Does anything without asking.",

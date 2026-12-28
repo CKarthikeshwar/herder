@@ -29,7 +29,8 @@ fn selected(root: &web_sys::Element) -> Option<Selected> {
             Some(element) => element.clone(),
             None => node.parent_element()?,
         };
-        element.closest(".entry.assistant").ok()?
+        // An assistant message, or a tool call's diff.
+        element.closest(".entry.assistant, .entry.tool").ok()?
     };
     let start = entry(selection.anchor_node())?;
     let end = entry(selection.focus_node())?;

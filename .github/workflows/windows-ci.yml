@@ -1,0 +1,29 @@
+# Checks herder-ck on Windows: lints, and the tests of what herder-ck changed.
+name: windows-ci
+
+on:
+  push:
+    branches: [windows-port]
+  pull_request:
+    branches: [windows-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'CKarthikeshwar/herder'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust, with the web app's target
+        run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p herder -p herder-daemon -p herder-tray -p herder-ffi --all-targets -- -D warnings
+      - run: cargo clippy -p herder-web --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo test -p herder-protocol -p herder-tray
+      - run: cargo test -p herder-web --lib

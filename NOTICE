@@ -1,0 +1,28 @@
+herder-ck
+Copyright 2026 C. Karthikeshwar (Windows port and changes listed below)
+
+herder-ck is a modified version of herder (https://github.com/herder-sh/herder,
+https://herder.sh), created by Tomas Achmedovas with contributions from the herder
+contributors (https://github.com/herder-sh/herder/graphs/contributors).
+herder is licensed under the Apache License, Version 2.0; so is herder-ck. See LICENSE.
+
+herder-ck is not made, endorsed or supported by the herder project or its authors.
+Report problems with herder-ck to https://github.com/CKarthikeshwar/herder/issues,
+not to the herder project.
+
+Changes made in herder-ck, on top of herder:
+
+- Runs on Windows 10 and 11: named pipes instead of Unix sockets, ConPTY terminals running
+  PowerShell, a Task Scheduler background service, Windows paths, file locking and process
+  handling.
+- A Windows installer, Start menu app window, tray icon, a first run that needs no terminal,
+  and updates from this fork's GitHub Releases.
+- Web app: a light and dark theme, a new layout, notifications, Ctrl+K search, diffs of file
+  edits, "Allow for session" and "Do something else" on approvals.
+- A browser for each session's agent: a headless Edge or Chrome driven by herder's browser_*
+  tools, a live view the person can take over, pointing at elements, and screenshots in the
+  chat.
+- Claude Code's auto permission mode.
+
+Files changed for these carry no separate notice; the git history of this fork records every
+change, and the original history is kept intact.

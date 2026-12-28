@@ -286,6 +286,7 @@ fn mode_label(mode: herder_protocol::PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "read only",
         PermissionMode::Ask => "ask",
         PermissionMode::AutoEdit => "auto edit",
+        PermissionMode::Auto => "auto",
         PermissionMode::FullAccess => "full access",
     }
 }

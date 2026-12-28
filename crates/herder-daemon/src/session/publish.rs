@@ -11,6 +11,7 @@
 use std::fs::File;
 use std::future::Future;
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::pin::Pin;
@@ -20,6 +21,7 @@ use herder_protocol::{
     Timestamp,
 };
 use herder_tasktools::{ErrorCode, PublishInput, PublishOutput, ToolError};
+#[cfg(unix)]
 use nix::fcntl::OFlag;
 
 use super::{SessionManager, attachments};
@@ -296,11 +298,11 @@ fn read(worktree: &Path, path: &Path) -> Result<(String, Vec<u8>), ToolError> {
         return Err(invalid(format!("{shown} is not a file")));
     }
     // A replacement FIFO must not block the worker between the two metadata checks.
-    let file = File::options()
-        .read(true)
-        .custom_flags((OFlag::O_NONBLOCK | OFlag::O_NOCTTY).bits())
-        .open(target)
-        .map_err(cannot_read)?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags((OFlag::O_NONBLOCK | OFlag::O_NOCTTY).bits());
+    let file = options.open(target).map_err(cannot_read)?;
     let metadata = file.metadata().map_err(cannot_read)?;
     if !metadata.is_file() {
         return Err(invalid(format!("{shown} is not a file")));

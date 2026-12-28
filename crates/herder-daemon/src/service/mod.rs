@@ -1,5 +1,5 @@
 //! Services herder runs as, starting with the machine: a systemd user service on Linux, a
-//! launchd LaunchAgent on macOS. `herder service install` runs the daemon so; a hub, which
+//! launchd LaunchAgent on macOS, a scheduled task on Windows. `herder service install` runs the daemon so; a hub, which
 //! `herder hub install` or an owner's `install_hub` installs, runs as a service of its own.
 
 use std::path::{Path, PathBuf};
@@ -8,6 +8,11 @@ use std::process::ExitStatus;
 use anyhow::{Context, Result, bail};
 
 mod launchd;
+#[cfg(unix)]
+mod systemd;
+// Task Scheduler takes systemd's place on Windows, behind the same functions.
+#[cfg(windows)]
+#[path = "windows.rs"]
 mod systemd;
 
 const MACOS: bool = cfg!(target_os = "macos");
@@ -107,6 +112,9 @@ pub fn log_hint(service: &Service) -> Result<String> {
             .display()
             .to_string())
     } else {
+        #[cfg(windows)]
+        return Ok(systemd::log_path(service)?.display().to_string());
+        #[cfg(unix)]
         Ok(format!("journalctl --user -u {}", service.unit))
     }
 }

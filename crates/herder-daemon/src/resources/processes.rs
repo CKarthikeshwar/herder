@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use herder_protocol::SessionId;
-use nix::sys::signal::{Signal, kill};
-use nix::unistd::Pid;
 use tokio::process::Command;
+
+use crate::sys;
 
 /// The variable every session's CLI is started with: the session's id.
 pub const SESSION_ENV: &str = "HERDER_SESSION_ID";
@@ -50,7 +50,7 @@ pub(super) async fn list(source: Source<'_>) -> Vec<u32> {
 /// [`TERM_GRACE`]; returns the pids it found at first.
 pub(super) async fn stop(source: Source<'_>) -> Vec<u32> {
     let found = list(source).await;
-    signal(&found, Signal::SIGTERM);
+    signal(&found, false);
     let deadline = tokio::time::Instant::now() + TERM_GRACE;
     let mut left = found.clone();
     while !left.is_empty() && tokio::time::Instant::now() < deadline {
@@ -62,19 +62,16 @@ pub(super) async fn stop(source: Source<'_>) -> Vec<u32> {
         if left.is_empty() {
             break;
         }
-        signal(&left, Signal::SIGKILL);
+        signal(&left, true);
         tokio::time::sleep(POLL).await;
         left = list(source).await;
     }
     found
 }
 
-fn signal(pids: &[u32], signal: Signal) {
+fn signal(pids: &[u32], force: bool) {
     for &pid in pids {
-        if let Ok(pid) = i32::try_from(pid) {
-            // It may have exited since it was listed.
-            let _ = kill(Pid::from_raw(pid), signal);
-        }
+        sys::process::stop(pid, force);
     }
 }
 
@@ -119,6 +116,7 @@ fn cgroup_procs(dir: &Path) -> Vec<u32> {
 
 /// The pids under `proc` whose environment has `session` in [`SESSION_ENV`]. Processes of
 /// other users cannot be read and are skipped, as is this one.
+#[cfg(unix)]
 pub(super) fn by_env(proc: &Path, session: &SessionId) -> Vec<u32> {
     let entry = format!("{SESSION_ENV}={session}");
     let own = std::process::id();
@@ -136,4 +134,10 @@ pub(super) fn by_env(proc: &Path, session: &SessionId) -> Vec<u32> {
             })
         })
         .collect()
+}
+
+#[cfg(windows)]
+/// The pids of the processes whose environment has `session` in [`SESSION_ENV`].
+pub(super) fn by_env(_: &Path, session: &SessionId) -> Vec<u32> {
+    sys::process::with_env(&format!("{SESSION_ENV}={session}"))
 }

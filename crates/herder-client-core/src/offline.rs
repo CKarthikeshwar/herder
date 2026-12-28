@@ -131,6 +131,7 @@ pub(crate) fn remove(_: &Path, _: &HostId) {}
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use herder_protocol::{AccountId, EventBody, SessionId, SessionStatus, Timestamp};
@@ -186,8 +187,11 @@ mod tests {
             .map(|entry| entry.unwrap().path())
             .collect();
         assert_eq!(files, [tmp.path().join(DIR).join(file(&host))]);
-        let mode = fs::metadata(&files[0]).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&files[0]).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
 
         fs::write(&files[0], "not json").unwrap();
         assert_eq!(load(tmp.path(), &host), Cached::default());

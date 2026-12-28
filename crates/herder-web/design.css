@@ -1,0 +1,1175 @@
+/* The refined look, over the base styles: light or dark as the person picks it (data-theme on
+   the root, kept in this browser, never the system's), line icons, the Board's rows with what
+   each session is doing, and three panes on a wide screen. Loaded last, so it wins ties. */
+
+/* ---------- tokens ---------- */
+
+/* Dark is the default, also before the app has put the pick on the page. */
+:root:not([data-theme]),
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.195 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.262 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.168 0 0);
+  --muted-foreground: oklch(0.75 0 0);
+  --accent: oklch(0.215 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.72 0.15 25);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: #338ced;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+
+  --panel: oklch(0.168 0 0);
+  --raised: oklch(0.195 0 0);
+  --faint: oklch(0.64 0 0);
+  --hover: oklch(1 0 0 / 4.5%);
+  --selected: oklch(1 0 0 / 8%);
+  --primary-hover: oklch(0.98 0 0);
+  --needs-text: oklch(0.83 0.13 80);
+  --needs-wash: oklch(0.72 0.15 75 / 9%);
+  --needs-line: oklch(0.72 0.15 75 / 30%);
+  --run-text: oklch(0.76 0.12 250);
+  --ok: oklch(0.74 0.13 170);
+  --well: oklch(0 0 0 / 32%);
+  --shadow: oklch(0 0 0 / 50%);
+  --scroll: oklch(1 0 0 / 14%);
+  --badge-bg: oklch(1 0 0 / 8%);
+  --select: oklch(0.74 0.13 250 / 35%);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.16 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.16 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.16 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.945 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.974 0 0);
+  --muted-foreground: oklch(0.44 0 0);
+  --accent: oklch(0.955 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.55 0.19 25);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0 0 0 / 8.5%);
+  --input: oklch(0 0 0 / 14%);
+  --ring: #257de0;
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #d28e05;
+  --chart-5: #ee7fac;
+
+  --panel: oklch(0.974 0 0);
+  --raised: oklch(1 0 0);
+  --faint: oklch(0.5 0 0);
+  --hover: oklch(0 0 0 / 3.5%);
+  --selected: oklch(0 0 0 / 6%);
+  --primary-hover: oklch(0.3 0 0);
+  --needs-text: oklch(0.5 0.12 68);
+  --needs-wash: oklch(0.82 0.15 82 / 16%);
+  --needs-line: oklch(0.72 0.15 75 / 50%);
+  --run-text: oklch(0.5 0.16 255);
+  --ok: oklch(0.5 0.12 168);
+  --well: oklch(0 0 0 / 3.5%);
+  --shadow: oklch(0.3 0 0 / 14%);
+  --scroll: oklch(0 0 0 / 18%);
+  --badge-bg: oklch(0 0 0 / 6%);
+  --select: oklch(0.6 0.15 250 / 25%);
+}
+
+:root {
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sidebar-width: 232px;
+  --list-width: 372px;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Inter", Roboto,
+    sans-serif;
+}
+
+/* ---------- the browser's own surfaces ---------- */
+
+::selection {
+  background: var(--select);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scroll);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+input:focus,
+textarea:focus {
+  outline: none;
+  border-color: color-mix(in oklch, var(--foreground) 35%, transparent);
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.mono,
+.code {
+  font-family: var(--mono);
+}
+
+.ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button.primary {
+  transition: background 0.12s;
+}
+
+button.primary:hover {
+  background: var(--primary-hover);
+}
+
+button.secondary {
+  background: var(--raised);
+  border-color: var(--input);
+}
+
+button.secondary:hover {
+  background: var(--hover);
+}
+
+/* ---------- the sidebar ---------- */
+
+.sidebar {
+  background: var(--panel);
+  padding: 4px 8px 10px;
+}
+
+.sidebar-top {
+  height: 48px;
+  padding: 0 8px;
+}
+
+.sidebar .brand {
+  font-size: 15px;
+}
+
+.sidebar .row {
+  min-height: 31px;
+  gap: 10px;
+  padding: 0 10px;
+  color: var(--foreground);
+  transition: background 0.12s;
+}
+
+.sidebar .row:hover {
+  background: var(--hover);
+}
+
+.sidebar .row.selected {
+  background: var(--selected);
+  font-weight: 560;
+}
+
+.sidebar .row-icon {
+  width: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+}
+
+.sidebar .row.selected .row-icon {
+  color: var(--foreground);
+}
+
+.sidebar .reach {
+  margin: 0 4px;
+  width: 7px;
+  height: 7px;
+}
+
+.sidebar .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 10px 5px;
+  font-size: 12px;
+  font-weight: 560;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+
+/* A count is a coloured number with a dot: what waits for you, what runs. */
+.sidebar .badge.needs-you,
+.sidebar .badge.running {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar .badge.needs-you {
+  color: var(--needs-text);
+}
+
+.sidebar .badge.running {
+  color: var(--run-text);
+}
+
+.sidebar .badge.needs-you::before,
+.sidebar .badge.running::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--needs-you);
+}
+
+.sidebar .badge.running::before {
+  background: var(--running);
+}
+
+/* A project's letter, in place of a generic icon. */
+.project-letter {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 650;
+  background: var(--badge-bg);
+  color: var(--muted-foreground);
+}
+
+/* Workspace: the tools that are not the day's work, folded away. */
+.group-toggle {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--faint);
+}
+
+.group-toggle:hover {
+  color: var(--foreground);
+}
+
+.group-toggle .ico {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.25s var(--ease);
+}
+
+.group-toggle[aria-expanded="true"] .ico {
+  transform: rotate(180deg);
+}
+
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s var(--ease);
+}
+
+.fold.open {
+  grid-template-rows: 1fr;
+}
+
+.fold > .rows {
+  min-height: 0;
+  overflow: hidden;
+  transition: visibility 0.3s;
+}
+
+/* Folded, its rows are out of the tab order too. */
+.fold:not(.open) > .rows {
+  visibility: hidden;
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.theme-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 2px 8px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--hover);
+  border: 1px solid var(--border);
+}
+
+.theme-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.theme-switch button .ico {
+  width: 13px;
+  height: 13px;
+}
+
+.theme-switch button[aria-checked="true"] {
+  background: var(--raised);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+/* The search box's button, under the brand. */
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 2px 8px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: var(--hover);
+  border: 1px solid var(--border);
+  color: var(--faint);
+  font-size: 13px;
+  text-align: left;
+}
+
+.search-row:hover {
+  color: var(--muted-foreground);
+  border-color: var(--input);
+}
+
+.search-row span {
+  flex: 1;
+}
+
+kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 -1px 0 var(--border);
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 16px;
+}
+
+/* ---------- the search box ---------- */
+
+.palette-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: oklch(0 0 0 / 35%);
+}
+
+.palette {
+  position: fixed;
+  z-index: 51;
+  top: 12vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 24px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--popover);
+  border: 1px solid var(--input);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px -12px var(--shadow);
+  overflow: hidden;
+  animation: palette-in 0.18s var(--ease);
+}
+
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+.palette-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0 14px;
+  height: 50px;
+  border-bottom: 1px solid var(--border);
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.palette-field input {
+  flex: 1;
+  border: none;
+  padding: 0;
+  background: none;
+  font-size: 15px;
+  color: var(--foreground);
+}
+
+.palette-field input:focus {
+  outline: none;
+}
+
+.palette-list {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.palette-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.palette-row[aria-selected="true"] {
+  background: var(--selected);
+}
+
+.palette-title {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 540;
+}
+
+.palette-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+.palette-kind {
+  flex: none;
+  font-size: 11px;
+  color: var(--faint);
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--badge-bg);
+}
+
+.palette-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--faint);
+}
+
+/* ---------- a pane's header ---------- */
+
+.pane-header {
+  height: auto;
+  min-height: 60px;
+  padding: 8px 24px;
+}
+
+.pane-header h1 {
+  font-size: 17px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+}
+
+.back {
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 0 8px 0 4px;
+}
+
+.back:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+/* ---------- the Board's rows ---------- */
+
+.task-list {
+  gap: 4px;
+}
+
+.board-section {
+  gap: 2px;
+}
+
+.task-list .section-heading,
+.board-section .section-heading {
+  padding: 14px 10px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+}
+
+.board-section .section-heading.attention {
+  color: var(--needs-text);
+}
+
+.board-section .sessions.card,
+.task-list .sessions.card {
+  border: none;
+  background: none;
+  overflow: visible;
+}
+
+.board-section .session,
+.task-list .session {
+  border-top: none;
+}
+
+.board-section .task-row,
+.task-list .task-row {
+  align-items: flex-start;
+  padding: 9px 10px;
+  border-radius: 9px;
+  transition: background 0.12s;
+}
+
+.board-section .task-row:hover,
+.task-list .task-row:hover {
+  background: var(--hover);
+}
+
+.task-row[aria-current="true"] {
+  background: var(--selected);
+}
+
+/* Every glyph takes the spinner's width, so the titles line up. */
+.task-row .glyph {
+  margin: 4px 1.5px 0;
+}
+
+.task-row .glyph.running {
+  margin: 2.5px 0 0;
+}
+
+.task-row .session-title {
+  font-weight: 560;
+  letter-spacing: -0.005em;
+}
+
+/* What the session is doing now, readable, coloured by its state; where it runs on the right. */
+.task-now {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+  min-width: 0;
+}
+
+.task-now .now-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-now.needs-you {
+  color: var(--needs-text);
+}
+
+.task-now.running {
+  color: var(--run-text);
+}
+
+.task-now.failed {
+  color: var(--destructive);
+}
+
+.task-where {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.task-where .project-letter {
+  width: 16px;
+  height: 16px;
+  font-size: 9.5px;
+  border-radius: 4px;
+}
+
+/* The state glyphs, finer. */
+.glyph {
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+  border-color: var(--faint);
+}
+
+.glyph.needs-you {
+  box-shadow: 0 0 0 3px var(--needs-wash);
+}
+
+.glyph.running {
+  width: 12px;
+  height: 12px;
+  border-width: 1.75px;
+  border-color: color-mix(in oklch, var(--running) 25%, transparent);
+  border-top-color: var(--running);
+  animation: spin 0.9s linear infinite;
+}
+
+.sort-menu select {
+  border-radius: 7px;
+  background: var(--raised);
+  border: 1px solid var(--input);
+}
+
+/* ---------- three panes on a wide screen ---------- */
+
+.list-pane {
+  width: var(--list-width);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--background);
+}
+
+.list-pane .pane-header {
+  padding: 8px 14px;
+}
+
+.list-pane .pane-body {
+  padding: 6px 8px 20px;
+  gap: 4px;
+}
+
+.pane-placeholder {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: 24px;
+  color: var(--faint);
+  text-align: center;
+}
+
+.pane-placeholder strong {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+/* ---------- New session: a project, and the machines to start it on ---------- */
+
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.target-row .project-letter,
+.new-session .task-row .project-letter {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.target-row .project-letter .ico,
+.new-session .task-row .project-letter .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.machine-picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.machine-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--input);
+  font-size: 13px;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.machine-pick:hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.machine-pick .reach {
+  width: 6px;
+  height: 6px;
+}
+
+.new-session .search {
+  height: 44px;
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+@media (max-width: 720px) {
+  .target-row {
+    flex-wrap: wrap;
+  }
+
+  .machine-picks {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 44px;
+  }
+}
+
+/* ---------- a session ---------- */
+
+.session-header {
+  min-height: 60px;
+  padding-left: 24px;
+}
+
+.session-heading h1 {
+  font-size: 16px;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+}
+
+.status-line {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.bubble {
+  border-radius: 16px 16px 4px 16px;
+  background: var(--secondary);
+}
+
+.request-card {
+  border: 1px solid var(--needs-line);
+  background: linear-gradient(var(--needs-wash), var(--needs-wash)), var(--raised);
+  border-radius: 14px;
+  padding: 14px 14px 12px 16px;
+  box-shadow: 0 12px 32px -8px var(--shadow);
+}
+
+.request-kind {
+  color: var(--needs-text);
+  font-weight: 600;
+}
+
+.request-text {
+  font-weight: 600;
+}
+
+.request-card pre,
+.request-card code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.request-card pre {
+  margin: 2px 0;
+  padding: 9px 12px;
+  background: var(--well);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.request-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.request-instead {
+  margin-right: auto;
+  align-self: center;
+  font-size: 13px;
+}
+
+.request-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.request-note-text {
+  background: var(--raised);
+  border-radius: 8px;
+  resize: vertical;
+  word-break: normal;
+}
+
+@media (max-width: 720px) {
+  .request-actions button.big {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .request-instead {
+    width: 100%;
+  }
+}
+
+.composer {
+  border: 1px solid var(--input);
+  border-radius: 14px;
+  background: var(--raised);
+  padding: 12px 10px 8px 14px;
+  box-shadow: 0 1px 2px var(--shadow);
+  transition: border-color 0.15s;
+}
+
+.composer:focus-within {
+  border-color: color-mix(in oklch, var(--foreground) 30%, transparent);
+}
+
+.composer .prompt::placeholder {
+  color: var(--faint);
+}
+
+.composer .chip,
+.composer-menus button {
+  border-radius: 7px;
+  transition: background 0.12s, color 0.12s;
+}
+
+.menu {
+  background: var(--raised);
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 18px 44px -10px var(--shadow);
+}
+
+.menu > button,
+.menu > a {
+  border-radius: 8px;
+}
+
+.menu > button:hover,
+.menu > a:hover {
+  background: var(--hover);
+}
+
+.card {
+  background: var(--raised);
+  border-radius: 12px;
+}
+
+/* ---------- what an edit changed ---------- */
+
+.diff-counts {
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+}
+
+.diff-add {
+  color: var(--ok);
+}
+
+.diff-del {
+  color: var(--destructive);
+}
+
+.diff {
+  margin: 8px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--raised);
+}
+
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.diff-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+
+.diff-body {
+  margin: 0;
+  padding: 4px 0;
+  max-height: 420px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.diff-line {
+  display: block;
+  padding: 0 12px 0 28px;
+  position: relative;
+  white-space: pre;
+  min-height: 1.55em;
+}
+
+/* The marks are drawn, not text, so a selected passage quotes the code alone. */
+.diff-line::before {
+  position: absolute;
+  left: 12px;
+  color: var(--faint);
+}
+
+.diff-line.add {
+  background: color-mix(in oklch, var(--ok) 13%, transparent);
+}
+
+.diff-line.add::before {
+  content: "+";
+  color: var(--ok);
+}
+
+.diff-line.del {
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+}
+
+.diff-line.del::before {
+  content: "−";
+  color: var(--destructive);
+}
+
+.diff-line.gap {
+  color: var(--faint);
+  font-family: inherit;
+  font-size: 11.5px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  background: var(--hover);
+  user-select: none;
+}
+
+/* ---------- the agent's browser, live ---------- */
+
+/* It takes the transcript's place; the composer stays, to talk to the agent while watching. */
+.session-view.browser-open .transcript-frame {
+  display: none;
+}
+
+.browser-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 8px;
+}
+
+.browser-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.browser-address {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 12.5px;
+}
+
+.browser-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--run-text);
+}
+
+.browser-live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--running);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--running) 20%, transparent);
+}
+
+.browser-surface {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--well);
+}
+
+.browser-surface:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.browser-frame {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 8px 28px -10px var(--shadow);
+}
+
+.browser-note {
+  max-width: 420px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+  color: var(--faint);
+}
+
+.browser-note strong {
+  color: var(--muted-foreground);
+}
+
+.browser-hint {
+  font-size: 12px;
+  color: var(--faint);
+  text-align: center;
+}
+
+/* ---------- the demo's band ---------- */
+
+.demo-banner {
+  background: var(--panel);
+  color: var(--muted-foreground);
+}
+
+/* ---------- a phone ---------- */
+
+@media (max-width: 720px) {
+  .sidebar {
+    background: var(--panel);
+  }
+
+  .pane-header {
+    padding: 8px 12px;
+  }
+
+  .task-where .machine-name {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glyph.running {
+    animation-duration: 2.5s;
+  }
+
+  .fold,
+  .group-toggle .ico {
+    transition: none;
+  }
+}
+
+/* Pointing at an element of the agent's browser, for the prompt */
+.browser-point { white-space: nowrap; }
+.browser-point[aria-pressed="true"] { border-color: var(--ring); color: var(--ring); }
+.browser-surface.pointing, .browser-surface.pointing .browser-frame { cursor: crosshair; }
+.browser-surface.pointing { outline: 2px dashed var(--ring); outline-offset: -2px; }
+
+/* A screenshot the agent took, in its tool call */
+.thumb.browser-shot { display: block; margin: 8px 0; width: auto; height: auto; max-width: min(420px, 100%); padding: 0; }
+.thumb.browser-shot img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+.thumb.browser-shot.loading { width: 240px; height: 150px; }
+.browser-shot-missing { display: block; margin: 8px 0; }
+
+/* Signing in from the herder-ck launcher */
+.local-pair { margin: 16px auto 0; max-width: 560px; padding: 10px 14px; border-radius: 8px; text-align: center; }
+.local-pair.status { background: var(--muted, transparent); }
+.local-pair.error { border: 1px solid currentColor; }
+
+/* Credit to herder, at the foot of the sidebar */
+.sidebar-foot .credit { margin: 0 0 6px; padding: 0 10px; font-size: 11px; line-height: 1.4; }
+.sidebar-foot .credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }

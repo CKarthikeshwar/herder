@@ -65,6 +65,7 @@
 mod github;
 pub mod hooks;
 
+use crate::sys::ipc::{Listener, Stream};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -82,7 +83,6 @@ use herder_store::Session;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -258,7 +258,7 @@ impl PrTracker {
         let socket = tracker.socket();
         // The data-dir lock is held, so a socket file left here is a dead daemon's.
         let _ = std::fs::remove_file(&socket);
-        match UnixListener::bind(&socket) {
+        match Listener::bind(&socket) {
             Ok(listener) => {
                 tokio::spawn(Arc::clone(&tracker).serve_hooks(listener, shutdown.clone()));
             }
@@ -1066,7 +1066,7 @@ impl PrTracker {
         Ok(())
     }
 
-    async fn serve_hooks(self: Arc<Self>, listener: UnixListener, shutdown: CancellationToken) {
+    async fn serve_hooks(self: Arc<Self>, listener: Listener, shutdown: CancellationToken) {
         loop {
             let accepted = tokio::select! {
                 () = shutdown.cancelled() => break,
@@ -1087,7 +1087,7 @@ impl PrTracker {
     }
 
     /// Reads one report from a hook and answers it.
-    async fn answer(&self, stream: UnixStream) {
+    async fn answer(&self, stream: Stream) {
         let (read, mut write) = stream.into_split();
         let mut line = String::new();
         let mut reader = BufReader::new(read.take(MAX_REPORT));

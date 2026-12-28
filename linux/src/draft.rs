@@ -37,10 +37,11 @@ pub struct Draft {
 }
 
 /// The permission modes, in the menu's order.
-const MODES: [PermissionMode; 4] = [
+const MODES: [PermissionMode; 5] = [
     PermissionMode::ReadOnly,
     PermissionMode::Ask,
     PermissionMode::AutoEdit,
+    PermissionMode::Auto,
     PermissionMode::FullAccess,
 ];
 

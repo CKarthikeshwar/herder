@@ -151,6 +151,8 @@ enum Mode {
     Ask,
     /// Edits files freely; asks before commands.
     AutoEdit,
+    /// A classifier approves what is safe and holds back the rest.
+    Auto,
     /// Does anything without asking.
     FullAccess,
 }
@@ -161,6 +163,7 @@ impl From<Mode> for PermissionMode {
             Mode::ReadOnly => PermissionMode::ReadOnly,
             Mode::Ask => PermissionMode::Ask,
             Mode::AutoEdit => PermissionMode::AutoEdit,
+            Mode::Auto => PermissionMode::Auto,
             Mode::FullAccess => PermissionMode::FullAccess,
         }
     }

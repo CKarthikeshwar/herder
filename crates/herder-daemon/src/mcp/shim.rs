@@ -1,6 +1,7 @@
 //! `herder mcp`: the stdio MCP server a vendor CLI spawns, piping it to the daemon; and the
 //! request `herder secret run` makes over the same socket.
 
+use crate::sys::ipc::{OwnedReadHalf, OwnedWriteHalf, Stream};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -8,8 +9,6 @@ use herder_protocol::{FetchedSecret, SecretError, SecretRef, SessionId};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
 use super::rpc::SECRETS_REFUSED;
 use super::{FETCH_SECRETS, Hello, SOCKET, Welcome, token_path};
@@ -27,7 +26,7 @@ async fn connect(
         )
     })?;
     let socket = data_dir.join(SOCKET);
-    let stream = UnixStream::connect(&socket).await.with_context(|| {
+    let stream = Stream::connect(&socket).await.with_context(|| {
         format!(
             "cannot reach the herder daemon at {}; is it running?",
             socket.display()

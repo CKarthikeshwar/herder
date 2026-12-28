@@ -161,7 +161,8 @@ body:has(.demo-banner) {
   min-height: 0;
 }
 
-body:has(.demo-banner) > div:not(.splash) {
+/* The band and the window are the page's own children; only another wrapper stacks. */
+body:has(.demo-banner) > div:not(.splash, .demo-banner, .shell) {
   display: flex;
   flex-direction: column;
   height: 100%;

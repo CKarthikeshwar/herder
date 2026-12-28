@@ -7,22 +7,21 @@
 
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use herder_protocol::{DeviceId, Role, RouteStatus, SecretValue, Timestamp, UserInfo};
-use nix::ifaddrs::getifaddrs;
-use nix::net::if_::InterfaceFlags;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
-use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use super::{Auth, DeviceRole, PAIRING_TTL, Pairing};
+use crate::sys;
+use crate::sys::ipc::{BlockingStream, Listener, Stream};
+
+use super::{Auth, DeviceRole, LOCAL_PAIRING_TTL, PAIRING_TTL, Pairing};
 use crate::hub::remote_access::RemoteAccessHub;
 use crate::hub::{Admin, Forgot};
 use crate::settings::PublicAddresses;
@@ -50,6 +49,11 @@ pub enum Request {
     },
     /// Where the daemon listens and its certificate, for `herder login`.
     Address,
+    /// Mint a one-time code, good for two minutes, that pairs a client device as this
+    /// machine's owner: what the herder-ck launcher gives the app window it opens on this
+    /// computer (`herder open`). Only the system user running the daemon reaches this socket,
+    /// the same trust as `herder claim`.
+    PairLocal,
     /// List the users and their paired devices.
     Users,
     /// Unpair a device.
@@ -176,19 +180,19 @@ impl Daemon {
 
 /// Binds the socket in `data_dir`, replacing a stale one; the caller holds the data-dir lock,
 /// so no other daemon owns it.
-pub fn bind(data_dir: &Path) -> Result<UnixListener> {
+pub fn bind(data_dir: &Path) -> Result<Listener> {
     let path = data_dir.join(SOCKET);
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(err) if err.kind() == ErrorKind::NotFound => {}
         Err(err) => return Err(err).with_context(|| format!("removing {}", path.display())),
     }
-    UnixListener::bind(&path).with_context(|| format!("binding {}", path.display()))
+    Listener::bind(&path).with_context(|| format!("binding {}", path.display()))
 }
 
 /// Answers requests on `listener` until `shutdown`.
 pub async fn serve(
-    listener: UnixListener,
+    listener: Listener,
     auth: Arc<Auth>,
     daemon: Daemon,
     shutdown: CancellationToken,
@@ -216,7 +220,7 @@ pub async fn serve(
     }
 }
 
-async fn answer(stream: UnixStream, auth: &Auth, daemon: &Daemon) -> Result<()> {
+async fn answer(stream: Stream, auth: &Auth, daemon: &Daemon) -> Result<()> {
     let (read, mut write) = stream.into_split();
     let mut line = String::new();
     tokio::time::timeout(
@@ -261,6 +265,10 @@ async fn handle(request: Request, auth: &Auth, daemon: &Daemon) -> Response {
             message: "hosts pair with a hub; `--host` works on the hub only".to_owned(),
         },
         Request::PairHost { host } => match auth.mint_host(&host, PAIRING_TTL) {
+            Ok(pairing) => paired(pairing, daemon),
+            Err(err) => failed(err),
+        },
+        Request::PairLocal => match auth.mint_local(LOCAL_PAIRING_TTL) {
             Ok(pairing) => paired(pairing, daemon),
             Err(err) => failed(err),
         },
@@ -345,7 +353,7 @@ pub fn request(data_dir: &Path, request: &Request) -> Result<Response> {
 /// [`request`], waiting `timeout` for the answer.
 fn request_within(data_dir: &Path, request: &Request, timeout: Duration) -> Result<Response> {
     let path = data_dir.join(SOCKET);
-    let mut stream = StdUnixStream::connect(&path).with_context(|| {
+    let mut stream = BlockingStream::connect(&path).with_context(|| {
         format!(
             "cannot reach the herder daemon at {}; is it running?",
             path.display()
@@ -441,29 +449,22 @@ pub(crate) fn addresses(listen: &[SocketAddr]) -> Vec<String> {
 /// loopback and container bridges; IPv4 first, in interface order.
 fn interface_addresses(wildcard: SocketAddr) -> Vec<SocketAddr> {
     let mut found: Vec<IpAddr> = Vec::new();
-    for interface in getifaddrs().into_iter().flatten() {
-        let name = &interface.interface_name;
-        if !interface.flags.contains(InterfaceFlags::IFF_UP)
-            || interface.flags.contains(InterfaceFlags::IFF_LOOPBACK)
+    for interface in sys::interfaces() {
+        let name = &interface.name;
+        if !interface.up
+            || interface.loopback
             || LOCAL_BRIDGES.iter().any(|prefix| name.starts_with(prefix))
         {
             continue;
         }
-        let Some(address) = interface.address else {
-            continue;
-        };
-        let ip = if let Some(v4) = address.as_sockaddr_in() {
-            IpAddr::V4(v4.ip())
-        } else if let Some(v6) = address.as_sockaddr_in6() {
+        let ip = interface.ip;
+        if let IpAddr::V6(v6) = ip
             // A wildcard IPv4 bind does not accept IPv6, and link-local addresses need a
             // scope a link cannot carry.
-            if wildcard.is_ipv4() || v6.ip().is_unicast_link_local() {
-                continue;
-            }
-            IpAddr::V6(v6.ip())
-        } else {
+            && (wildcard.is_ipv4() || v6.is_unicast_link_local())
+        {
             continue;
-        };
+        }
         if !found.contains(&ip) {
             found.push(ip);
         }

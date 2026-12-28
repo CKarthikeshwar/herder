@@ -1,0 +1,69 @@
+# herder-ck's releases: pushing a tag ck-v<version>, the version in crates/herder-tray/Cargo.toml,
+# builds the Windows installer on GitHub's Windows machines and publishes it, with its
+# checksum, as a GitHub release. herder-ck's tray icon updates from the latest release.
+name: windows-release
+
+on:
+  push:
+    tags: ["ck-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, ck-v<version>"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'CKarthikeshwar/herder'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: The tag names herder-ck's version
+        shell: pwsh
+        run: |
+          $manifest = Get-Content crates/herder-tray/Cargo.toml -Raw
+          if ($manifest -notmatch '(?m)^version = "([^"]+)"') { throw 'no version' }
+          if ("ck-v$($Matches[1])" -ne $env:TAG) { throw "tag $env:TAG does not match version $($Matches[1])" }
+      - name: Rust, with the web app's target
+        shell: pwsh
+        run: |
+          rustup show active-toolchain
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Find the wasm-bindgen the lock file pins
+        id: wasm-bindgen
+        shell: bash
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }},trunk@0.22.3
+      - name: python3, which trunk's build hook runs
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          Copy-Item $python (Join-Path (Split-Path $python) 'python3.exe') -Force
+      - name: Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/windows-package.ps1
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:TAG.Substring(4)
+          $setup = "target/installer/herder-ck-setup-$version.exe"
+          gh release create $env:TAG $setup "$setup.sha256" `
+            --title "herder-ck $version" `
+            --notes-file docs/windows/RELEASE_NOTES.md `
+            --target $env:GITHUB_SHA

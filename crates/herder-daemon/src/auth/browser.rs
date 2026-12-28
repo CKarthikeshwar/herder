@@ -6,7 +6,6 @@
 //! nor memory holds a secret a browser could be impersonated with.
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -329,8 +328,7 @@ impl BrowserLogins {
             .context("encoding the browser sessions file")
             .and_then(|json| write_private(&self.dir, FILE, &json))
             .and_then(|()| {
-                File::open(&self.dir)
-                    .and_then(|dir| dir.sync_all())
+                crate::sys::fs::sync_dir(&self.dir)
                     .with_context(|| format!("syncing {}", self.dir.display()))
             });
         saved.map_err(|err| internal(&format!("cannot save the browser sessions: {err:#}")))

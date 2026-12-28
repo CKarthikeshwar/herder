@@ -38,7 +38,6 @@ pub mod control;
 pub mod passkeys;
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -67,6 +66,13 @@ use crate::ws::Identity;
 
 /// How long a pairing code stays valid.
 pub const PAIRING_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// How long a code [`Auth::mint_local`] mints works: the launcher hands it to the window it
+/// opens at once.
+pub const LOCAL_PAIRING_TTL: Duration = Duration::from_secs(2 * 60);
+
+/// The owner user the app windows opened on the machine itself act as.
+pub const LOCAL_USER: &str = "this computer";
 
 /// Characters in a code: 50 bits, against at most ten minutes of online guessing.
 const CODE_LEN: usize = 10;
@@ -590,6 +596,14 @@ impl Auth {
             .user(host)
             .map_or(Role::Member, |user| user.role);
         Self::insert_code(&mut state, host, role, DeviceRole::Host, ttl)
+    }
+
+    /// Mints a one-time code that pairs a client device as the owner user [`LOCAL_USER`] of
+    /// this machine, valid for `ttl`: for the app window opened on the machine itself by its
+    /// launcher, which asked through the control socket.
+    pub fn mint_local(&self, ttl: Duration) -> Result<Pairing> {
+        let mut state = self.lock();
+        Self::insert_code(&mut state, LOCAL_USER, Role::Owner, DeviceRole::Client, ttl)
     }
 
     /// Seeds the per-daemon user `name` with the client device of `fingerprint`, as the users
@@ -1853,8 +1867,7 @@ impl Auth {
     fn save(&self, users: &Users) -> Result<()> {
         let json = serde_json::to_vec_pretty(users).context("encoding the users file")?;
         write_private(&self.dir, FILE, &json)?;
-        File::open(&self.dir)
-            .and_then(|dir| dir.sync_all())
+        crate::sys::fs::sync_dir(&self.dir)
             .with_context(|| format!("syncing {}", self.dir.display()))
     }
 

@@ -95,7 +95,7 @@ impl Default for Tools {
 /// them; exits with 1 when one failed.
 pub fn run(explicit: Option<PathBuf>) -> ExitCode {
     let mut checks = checks(explicit.as_deref(), &Tools::default(), service::state());
-    if let (Some(home), Some(path)) = (std::env::var_os("HOME"), std::env::var_os("PATH")) {
+    if let (Some(home), Some(path)) = (std::env::home_dir(), std::env::var_os("PATH")) {
         let local = Path::new(&home).join(".local/bin/herder");
         checks.extend(installs_check(&local, Path::new(PACKAGED), &path));
     }
@@ -525,8 +525,11 @@ fn service_check(state: Option<service::State>) -> Check {
         Check::fail(
             SUBJECT,
             "installed and enabled but not running",
-            "run: herder service restart; see why it stopped with: journalctl --user -u herder.service"
-                .into(),
+            format!(
+                "run: herder service restart; see why it stopped with: {}",
+                service::log_hint(&service::Service::daemon())
+                    .unwrap_or_else(|_| "its log".to_owned())
+            ),
         )
     } else {
         Check::pass(SUBJECT, "installed, enabled and running")

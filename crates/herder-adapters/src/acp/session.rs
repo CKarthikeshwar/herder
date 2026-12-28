@@ -325,7 +325,11 @@ fn verdict(mode: PermissionMode, kind: ToolKind) -> Verdict {
         (ToolKind::Read | ToolKind::Search | ToolKind::Think, _) => Verdict::Allow,
         (_, PermissionMode::ReadOnly) => Verdict::Deny,
         (_, PermissionMode::FullAccess) => Verdict::Allow,
-        (ToolKind::Edit | ToolKind::Delete | ToolKind::Move, PermissionMode::AutoEdit) => {
+        // An ACP agent has no classifier: `auto` runs as `auto_edit`.
+        (
+            ToolKind::Edit | ToolKind::Delete | ToolKind::Move,
+            PermissionMode::AutoEdit | PermissionMode::Auto,
+        ) => {
             Verdict::Allow
         }
         _ => Verdict::Ask,
@@ -902,14 +906,14 @@ mod tests {
         use PermissionMode::*;
         use Verdict::{Allow, Ask as Asks, Deny};
         let table = [
-            (ToolKind::Read, [Allow, Allow, Allow, Allow]),
-            (ToolKind::Edit, [Deny, Asks, Allow, Allow]),
-            (ToolKind::Execute, [Deny, Asks, Asks, Allow]),
-            (ToolKind::Fetch, [Deny, Asks, Asks, Allow]),
-            (ToolKind::Other, [Deny, Asks, Asks, Allow]),
+            (ToolKind::Read, [Allow, Allow, Allow, Allow, Allow]),
+            (ToolKind::Edit, [Deny, Asks, Allow, Allow, Allow]),
+            (ToolKind::Execute, [Deny, Asks, Asks, Asks, Allow]),
+            (ToolKind::Fetch, [Deny, Asks, Asks, Asks, Allow]),
+            (ToolKind::Other, [Deny, Asks, Asks, Asks, Allow]),
         ];
         for (kind, verdicts) in table {
-            for (mode, expected) in [ReadOnly, Ask, AutoEdit, FullAccess]
+            for (mode, expected) in [ReadOnly, Ask, AutoEdit, Auto, FullAccess]
                 .into_iter()
                 .zip(verdicts)
             {

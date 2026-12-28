@@ -176,16 +176,14 @@ pub(crate) fn extract_file(tarball: &[u8], wanted: &str) -> Result<Vec<u8>> {
 /// Replaces `exe` with `binary` atomically: a crash leaves either the old or the new binary,
 /// never a partial one. The temp file sits in the same dir so the rename stays on one fs.
 pub fn replace_exe(exe: &Path, binary: &[u8]) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = exe
         .parent()
         .context("the herder binary has no parent dir")?;
     let mut temp = tempfile::Builder::new()
         .prefix(".herder-update-")
-        .permissions(std::fs::Permissions::from_mode(0o755))
         .tempfile_in(dir)
         .with_context(|| format!("cannot write to {}", dir.display()))?;
+    crate::sys::fs::set_file_mode(temp.as_file(), 0o755)?;
     temp.write_all(binary)
         .and_then(|()| temp.as_file().sync_all())
         .with_context(|| format!("writing the new binary to {}", dir.display()))?;

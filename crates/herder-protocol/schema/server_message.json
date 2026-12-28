@@ -1414,6 +1414,33 @@
         "display_name"
       ]
     },
+    "BrowserFrame": {
+      "description": "A picture of a session's browser page.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "description": "The picture, a JPEG.",
+          "$ref": "#/$defs/Bytes"
+        },
+        "height": {
+          "description": "The page's height in CSS pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "description": "The page's width in CSS pixels, which clicks are measured in.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "data",
+        "width",
+        "height"
+      ]
+    },
     "BrowserSession": {
       "description": "Metadata for an active browser session. Its cookie and claim secret stay in the\nbrowser flow. A session is scoped to the exact web hostname of its issuing hub.",
       "type": "object",
@@ -1633,6 +1660,99 @@
           "required": [
             "type",
             "events"
+          ]
+        },
+        {
+          "description": "A session's browser, answering `view_browser`.",
+          "type": "object",
+          "properties": {
+            "frame": {
+              "description": "The latest picture, when it is newer than the one the client named.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BrowserFrame"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open": {
+              "description": "Whether the session's agent has a browser open.",
+              "type": "boolean"
+            },
+            "seq": {
+              "description": "The number of the latest picture; 0 while there is none.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "title": {
+              "description": "The page's title.",
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_view"
+            },
+            "url": {
+              "description": "The page's address.",
+              "type": "string",
+              "default": ""
+            }
+          },
+          "required": [
+            "type",
+            "open",
+            "seq"
+          ]
+        },
+        {
+          "description": "The element a person pointed at in a session's browser, described for a prompt: its\ntag, name or text, and where it sits in the page.",
+          "type": "object",
+          "properties": {
+            "description": {
+              "description": "The element, in a few lines.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_picked"
+            },
+            "url": {
+              "description": "The page's address.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url",
+            "description"
+          ]
+        },
+        {
+          "description": "A screenshot the session's agent took, as a PNG; none once it is gone.",
+          "type": "object",
+          "properties": {
+            "frame": {
+              "description": "The picture.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BrowserFrame"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "browser_shot"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -5849,6 +5969,11 @@
           "description": "Edits files freely; asks before commands.",
           "type": "string",
           "const": "auto_edit"
+        },
+        {
+          "description": "A classifier approves what is safe and holds back what is not, instead of a person.\nBetween [`Self::AutoEdit`] and [`Self::FullAccess`]; an agent without one runs it as\nthe closest mode it has.",
+          "type": "string",
+          "const": "auto"
         },
         {
           "description": "Does anything without asking.",

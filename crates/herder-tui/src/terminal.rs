@@ -7,7 +7,6 @@
 //! scrollback on attach, so the screen comes back as it was.
 
 use std::io::Write;
-use std::os::fd::AsFd;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -19,6 +18,10 @@ use ratatui::crossterm::{cursor, execute};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::session::SessionKey;
+
+#[cfg_attr(unix, path = "terminal/tty_unix.rs")]
+#[cfg_attr(windows, path = "terminal/tty_windows.rs")]
+mod tty;
 
 /// The byte of Ctrl-], which starts a detach.
 pub const PREFIX: u8 = 0x1d;
@@ -190,7 +193,13 @@ impl Prefix {
 /// Where stdin goes: key events for the TUI, or, while attached, raw bytes to a terminal.
 /// Shared between the input thread and the attach loop.
 #[derive(Clone, Default)]
-pub struct RawInput(Arc<Mutex<Option<mpsc::UnboundedSender<Vec<u8>>>>>);
+pub struct RawInput(Arc<Mutex<Option<Forward>>>);
+
+/// Who raw bytes go to, and the terminal mode that lasts as long.
+struct Forward {
+    tx: mpsc::UnboundedSender<Vec<u8>>,
+    _mode: tty::RawMode,
+}
 
 impl RawInput {
     /// In raw mode, waits up to `wait` for stdin and forwards what it read; `false` when not
@@ -199,30 +208,23 @@ impl RawInput {
         if self.lock().is_none() {
             return false;
         }
-        let stdin = std::io::stdin();
-        let mut fds = [nix::poll::PollFd::new(
-            stdin.as_fd(),
-            nix::poll::PollFlags::POLLIN,
-        )];
-        let timeout = nix::poll::PollTimeout::try_from(wait).unwrap_or(nix::poll::PollTimeout::MAX);
-        if !matches!(nix::poll::poll(&mut fds, timeout), Ok(ready) if ready > 0) {
+        if !tty::ready(wait) {
             return true;
         }
         // Read under the lock, and only if still in raw mode: once `set(None)` returns, no raw
         // read takes bytes meant for the TUI, such as the answer to a cursor position query.
         let raw = self.lock();
-        let Some(tx) = raw.as_ref() else {
+        let Some(forward) = raw.as_ref() else {
             return false;
         };
-        // Read the descriptor itself: std's buffered stdin would keep bytes poll cannot see.
-        let mut buf = [0u8; 16 * 1024];
-        if let Ok(read @ 1..) = nix::unistd::read(stdin.as_fd(), &mut buf) {
-            let _ = tx.send(buf[..read].to_vec());
+        let bytes = tty::read();
+        if !bytes.is_empty() {
+            let _ = forward.tx.send(bytes);
         }
         true
     }
 
-    fn lock(&self) -> MutexGuard<'_, Option<mpsc::UnboundedSender<Vec<u8>>>> {
+    fn lock(&self) -> MutexGuard<'_, Option<Forward>> {
         // Every update is one assignment, so a poisoned value is consistent.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -230,7 +232,14 @@ impl RawInput {
     /// Switches stdin to raw bytes for `tx`, or back to key events; waits out a raw read in
     /// flight.
     fn set(&self, tx: Option<mpsc::UnboundedSender<Vec<u8>>>) {
-        *self.lock() = tx;
+        let mut forward = self.lock();
+        // Leave the previous mode before entering it again, so the mode restored is the
+        // one from before the first.
+        *forward = None;
+        *forward = tx.map(|tx| Forward {
+            tx,
+            _mode: tty::RawMode::enter(),
+        });
     }
 }
 
@@ -489,16 +498,15 @@ async fn pipe(
     stdout: &mut std::io::Stdout,
     tail: &mut Tail,
 ) -> Ended {
-    use tokio::signal::unix::{SignalKind, signal};
-    // Without the signal, resizes are just not forwarded.
-    let mut winch = signal(SignalKind::window_change()).ok();
+    let mut resizes = tty::Resizes::new();
+    let mut screen = tty::Screen::default();
     let mut prefix = Prefix::default();
     loop {
         tokio::select! {
             event = stream.next() => match event {
                 Some(TerminalEvent::Output { data }) => {
                     tail.push(&data);
-                    if let Err(err) = write_all(stdout, &data) {
+                    if let Err(err) = screen.write(stdout, &data) {
                         return Ended::Failed(format!("cannot write to the screen: {err}"));
                     }
                 }
@@ -518,12 +526,7 @@ async fn pipe(
                     return Ended::Detached;
                 }
             }
-            Some(()) = async {
-                match winch.as_mut() {
-                    Some(winch) => winch.recv().await,
-                    None => std::future::pending().await,
-                }
-            } => {
+            () = resizes.next() => {
                 if let Ok((cols, rows)) = ratatui::crossterm::terminal::size() {
                     stream.resize(cols, rows);
                 }

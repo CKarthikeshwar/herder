@@ -44,10 +44,18 @@ pub const SCROLLBACK: usize = 1024 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 
 /// The shell terminals run: `$SHELL`, or `/bin/sh` when it is unset.
+#[cfg(unix)]
 pub fn login_shell() -> PathBuf {
     std::env::var_os("SHELL")
         .filter(|shell| !shell.is_empty())
         .map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from)
+}
+
+/// The shell terminals run: PowerShell, which every Windows has. `$SHELL` is not looked at:
+/// where it is set, it names a Unix path only Git Bash can follow.
+#[cfg(windows)]
+pub fn login_shell() -> PathBuf {
+    PathBuf::from("powershell.exe")
 }
 
 /// How long a terminal's last output is waited for once its program has exited. Only a job left
@@ -141,6 +149,8 @@ impl Terminals {
         outbox: &Arc<Outbox>,
     ) -> Result<TerminalId, ErrorInfo> {
         let mut command = CommandBuilder::new(&self.inner.shell);
+        // PowerShell loads the profile by itself, and has no `-l`.
+        #[cfg(unix)]
         command.arg("-l");
         command.cwd(cwd);
         let purpose = TerminalPurpose::Shell { session_id };
@@ -543,9 +553,19 @@ fn read_output(
         .spawn(move || {
             let _reading: mpsc::Sender<()> = reading;
             let mut buf = vec![0; READ_CHUNK];
+            #[cfg(windows)]
+            let mut answered = false;
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
+                    #[cfg(windows)]
+                    Ok(n) => {
+                        let shown = if answered { &buf[..n] } else { answer_cursor_query(&term, &mut buf[..n], &mut answered) };
+                        if !shown.is_empty() {
+                            term.publish(&terminal_id, shown);
+                        }
+                    }
+                    #[cfg(not(windows))]
                     Ok(n) => term.publish(&terminal_id, &buf[..n]),
                     Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
                     // Linux reports EIO once the last process holding the shell's side exits.
@@ -557,6 +577,27 @@ fn read_output(
             }
         })?;
     Ok(drained)
+}
+
+/// On Windows the pseudo console asks where the cursor is before its program's first output,
+/// and shows nothing until that is answered; the web app's login box cannot answer, so this
+/// answers "top left" and leaves the question out of the output. Returns the output to show.
+#[cfg(windows)]
+fn answer_cursor_query<'a>(term: &Term, data: &'a mut [u8], answered: &mut bool) -> &'a [u8] {
+    const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+    const CURSOR_HOME: &[u8] = b"\x1b[1;1R";
+    let Some(at) = data.windows(CURSOR_QUERY.len()).position(|w| w == CURSOR_QUERY) else {
+        return data;
+    };
+    *answered = true;
+    {
+        use std::io::Write;
+        let mut writer = lock(&term.writer);
+        let _ = writer.write_all(CURSOR_HOME).and_then(|()| writer.flush());
+    }
+    let len = data.len();
+    data.copy_within(at + CURSOR_QUERY.len().., at);
+    &data[..len - CURSOR_QUERY.len()]
 }
 
 /// Forwards session events to `next`, closing a session's terminals once it is archived: its

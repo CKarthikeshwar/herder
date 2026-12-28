@@ -373,6 +373,39 @@ fn client_fixtures() -> Vec<ClientMessage> {
         command(CommandBody::ListDirectory {
             path: "~/Projects".into(),
         }),
+        command(CommandBody::ViewBrowser {
+            session_id: session_id(),
+            after: 3,
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Click { x: 120.5, y: 40.0 },
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Type { text: "hello".into() },
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Key { key: "Enter".into() },
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Scroll { dy: -300 },
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Open { url: "localhost:3000".into() },
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Back,
+        }),
+        command(CommandBody::BrowserInput {
+            session_id: session_id(),
+            input: herder_protocol::BrowserInput::Pick { x: 10.0, y: 20.0 },
+        }),
+        command(CommandBody::BrowserShot { session_id: session_id(), number: 3 }),
         command(CommandBody::ForkSession {
             session_id: session_id(),
             account_id: Some(AccountId::new("01J9ACCOUNT")),
@@ -993,6 +1026,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
         PermissionMode::ReadOnly,
         PermissionMode::Ask,
         PermissionMode::AutoEdit,
+        PermissionMode::Auto,
         PermissionMode::FullAccess,
     ] {
         messages.push(command(CommandBody::SetPermissionMode {
@@ -1039,6 +1073,10 @@ fn client_fixtures() -> Vec<ClientMessage> {
             decision,
         }));
     }
+    messages.push(command(CommandBody::AllowForSession {
+        session_id: session_id(),
+        approval_id: ApprovalId::new("01J9APPROVAL"),
+    }));
     messages.extend(schedules::commands().into_iter().map(command));
     messages.extend(personal_agent::commands().into_iter().map(command));
     messages.extend(placement::commands().into_iter().map(command));
@@ -1977,6 +2015,37 @@ fn server_fixtures() -> Vec<ServerMessage> {
         },
         ServerMessage::CommandAccepted {
             command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::BrowserView {
+                open: true,
+                seq: 4,
+                frame: Some(herder_protocol::BrowserFrame {
+                    data: herder_protocol::Bytes(vec![0xff, 0xd8, 0xff]),
+                    width: 1280,
+                    height: 800,
+                }),
+                url: "http://localhost:3000/".into(),
+                title: "Shop".into(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::BrowserPicked {
+                url: "http://localhost:3000/".into(),
+                description: "<button id=\"go\"> \"Go\"\nat: body > form > button#go".into(),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::BrowserShot {
+                frame: Some(herder_protocol::BrowserFrame {
+                    data: herder_protocol::Bytes(vec![0x89, 0x50, 0x4e, 0x47]),
+                    width: 1280,
+                    height: 800,
+                }),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
             result: CommandResult::Directory {
                 path: "/home/dev/Projects".into(),
                 entries: vec![
@@ -2448,6 +2517,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
         PermissionMode::ReadOnly,
         PermissionMode::Ask,
         PermissionMode::AutoEdit,
+        PermissionMode::Auto,
         PermissionMode::FullAccess,
     ] {
         messages.push(event(19, owner, EventBody::PermissionModeChanged { mode }));
@@ -5027,6 +5097,7 @@ fn child_traffic() -> Vec<ChildTraffic> {
     let ceilings = [
         PermissionMode::ReadOnly,
         PermissionMode::Ask,
+        PermissionMode::Auto,
         PermissionMode::FullAccess,
     ];
     let commands = commands

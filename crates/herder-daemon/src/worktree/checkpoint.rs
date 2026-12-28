@@ -518,6 +518,8 @@ async fn refs(worktree: &Path, session_id: &SessionId) -> Result<Vec<String>, Er
 }
 
 async fn create_private_dir(dir: &Path) -> Result<(), Error> {
+    use crate::sys::fs::DirBuilderExt;
+
     let mut builder = tokio::fs::DirBuilder::new();
     builder.recursive(true).mode(0o700);
     builder

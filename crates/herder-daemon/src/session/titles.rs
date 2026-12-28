@@ -33,11 +33,11 @@ use herder_protocol::{
     SessionStatus, TitleSource, UserId, clean_summary, clean_title,
 };
 use herder_store::Session;
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tracing::{debug, warn};
+
+use crate::sys;
 
 use super::{AccountConfig, Inner};
 use crate::handoff;
@@ -481,8 +481,6 @@ async fn answer(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        // Its own group, so a timeout kills whatever it started too.
-        .process_group(0)
         .kill_on_drop(true);
     if let Some(dir) = &run.account.config_dir {
         command.env(&cli.config_dir_env, dir);
@@ -490,10 +488,7 @@ async fn answer(
     let mut child = command
         .spawn()
         .map_err(|err| format!("starting {}: {err}", cli.program.display()))?;
-    let group = child
-        .id()
-        .and_then(|pid| i32::try_from(pid).ok())
-        .map(Pid::from_raw);
+    let group = child.id();
     if let Some(mut stdin) = child.stdin.take() {
         // A CLI that exits without reading it all fails below, by its status.
         let _ = stdin.write_all(prompt.as_bytes()).await;
@@ -506,8 +501,7 @@ async fn answer(
         Ok(Err(err)) => Err(format!("waiting for it: {err}")),
         Err(_) => {
             if let Some(group) = group {
-                // The group is gone already when its last process exited meanwhile.
-                let _ = killpg(group, Signal::SIGKILL);
+                sys::process::kill_tree(group);
             }
             Err(format!("it timed out after {} s", TIMEOUT.as_secs()))
         }

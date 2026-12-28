@@ -753,15 +753,17 @@ pub fn mode_name(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "read_only",
         PermissionMode::Ask => "ask",
         PermissionMode::AutoEdit => "auto_edit",
+        PermissionMode::Auto => "auto",
         PermissionMode::FullAccess => "full_access",
     }
 }
 
 /// Every permission mode, from the narrowest, as the model menu lists them.
-pub const MODES: [PermissionMode; 4] = [
+pub const MODES: [PermissionMode; 5] = [
     PermissionMode::ReadOnly,
     PermissionMode::Ask,
     PermissionMode::AutoEdit,
+    PermissionMode::Auto,
     PermissionMode::FullAccess,
 ];
 
@@ -771,6 +773,7 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "Read only",
         PermissionMode::Ask => "Ask",
         PermissionMode::AutoEdit => "Auto edit",
+        PermissionMode::Auto => "Auto",
         PermissionMode::FullAccess => "Full access",
     }
 }
@@ -808,6 +811,7 @@ pub fn mode_description(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "Reads only; every write or command is refused",
         PermissionMode::Ask => "Asks before every write or command",
         PermissionMode::AutoEdit => "Edits files freely; asks before commands",
+        PermissionMode::Auto => "A classifier approves what is safe; holds back the rest",
         PermissionMode::FullAccess => "Does anything without asking",
     }
 }

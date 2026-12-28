@@ -34,6 +34,9 @@ const fn shown(url: &'static str) -> &'static str {
 pub mod accounts;
 pub mod activity;
 pub mod bots;
+pub mod browser_names;
+pub mod diff;
+pub mod local_pair;
 pub mod fleet;
 pub mod hub;
 pub mod integrations;
@@ -67,6 +70,8 @@ mod board;
 #[cfg(target_arch = "wasm32")]
 mod bots_view;
 #[cfg(target_arch = "wasm32")]
+mod browser_view;
+#[cfg(target_arch = "wasm32")]
 mod composer;
 #[cfg(target_arch = "wasm32")]
 mod fetch;
@@ -81,6 +86,8 @@ mod hub_page_view;
 #[cfg(target_arch = "wasm32")]
 mod hub_view;
 #[cfg(target_arch = "wasm32")]
+mod icons;
+#[cfg(target_arch = "wasm32")]
 mod inspector;
 #[cfg(target_arch = "wasm32")]
 mod integrations_view;
@@ -92,6 +99,11 @@ mod lists_view;
 mod machine_view;
 #[cfg(target_arch = "wasm32")]
 mod new_session;
+#[cfg(target_arch = "wasm32")]
+mod notify;
+#[cfg(target_arch = "wasm32")]
+mod palette;
+mod palette_match;
 #[cfg(target_arch = "wasm32")]
 mod passage_view;
 #[cfg(target_arch = "wasm32")]
@@ -124,6 +136,8 @@ mod skills_view;
 mod splash;
 #[cfg(target_arch = "wasm32")]
 mod terminal;
+#[cfg(target_arch = "wasm32")]
+mod theme;
 #[cfg(target_arch = "wasm32")]
 mod welcome;
 #[cfg(target_arch = "wasm32")]

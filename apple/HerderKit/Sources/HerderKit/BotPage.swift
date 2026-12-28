@@ -342,7 +342,7 @@ struct BotPage: View {
                         change("Permissions") { $0.defaults.permissionMode = mode }
                     }), label: bot.defaults.permissionMode?.label ?? "Default") {
                         Text("Default").tag(PermissionMode?.none)
-                        ForEach([PermissionMode.readOnly, .ask, .autoEdit, .fullAccess], id: \.self) {
+                        ForEach([PermissionMode.readOnly, .ask, .autoEdit, .auto, .fullAccess], id: \.self) {
                             Text($0.label).tag(Optional($0))
                         }
                     }

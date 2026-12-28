@@ -45,9 +45,10 @@ mod rpc;
 pub mod servers;
 mod shim;
 
+use crate::sys::fs::DirBuilderExt;
+use crate::sys::ipc::Listener;
 use std::collections::HashMap;
 use std::future::Future;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -63,7 +64,6 @@ use herder_tasktools::{CallToolResult, ToolCall};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::net::UnixListener;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -199,6 +199,8 @@ pub struct Mcp {
     data_dir: PathBuf,
     herder: PathBuf,
     tools: Arc<dyn ToolHandler>,
+    /// Each session's browser, for the `browser_*` tools.
+    browsers: Arc<crate::browser::Browsers>,
     /// SHA-256 of each session's current token.
     grants: Mutex<HashMap<SessionId, [u8; 32]>>,
 }
@@ -229,8 +231,10 @@ impl Mcp {
             Err(err) => return Err(err).with_context(|| format!("removing {}", path.display())),
         }
         let listener =
-            UnixListener::bind(&path).with_context(|| format!("binding {}", path.display()))?;
+            Listener::bind(&path).with_context(|| format!("binding {}", path.display()))?;
+        let browsers = crate::browser::Browsers::new(&config.data_dir);
         let mcp = Arc::new(Self {
+            browsers,
             data_dir: config.data_dir,
             herder: config.herder,
             tools,
@@ -264,6 +268,11 @@ impl Mcp {
         })
     }
 
+    /// Every session's browser.
+    pub fn browsers(&self) -> &Arc<crate::browser::Browsers> {
+        &self.browsers
+    }
+
     /// The herder binary sessions' CLIs run.
     pub fn herder(&self) -> &Path {
         &self.herder
@@ -277,6 +286,7 @@ impl Mcp {
     /// Withdraws `session_id`'s token; its connections take no further calls.
     pub fn revoke(&self, session_id: &SessionId) {
         self.lock().remove(session_id);
+        self.browsers.close(session_id);
         if let Ok(path) = token_path(&self.data_dir, session_id)
             && let Err(err) = std::fs::remove_file(&path)
             && err.kind() != std::io::ErrorKind::NotFound
@@ -337,7 +347,7 @@ enum Welcome {
     Refused { message: String },
 }
 
-async fn serve(listener: UnixListener, mcp: Arc<Mcp>, shutdown: CancellationToken) {
+async fn serve(listener: Listener, mcp: Arc<Mcp>, shutdown: CancellationToken) {
     loop {
         let accepted = tokio::select! {
             () = shutdown.cancelled() => return,

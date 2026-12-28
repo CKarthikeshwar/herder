@@ -16,9 +16,9 @@
 //! over plain HTTP, for hosts on the same machine; given a certificate, it serves TLS on the
 //! address given, for hosts elsewhere.
 
+use crate::sys::fs::DirBuilderExt;
 use std::fs::DirBuilder;
 use std::net::SocketAddr;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -368,10 +368,8 @@ fn set_hub_url(path: &Path, url: Option<&str>) -> Result<()> {
 
 /// Writes `contents` to `path`, readable by this user only.
 fn write(path: &Path, contents: &str) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     crate::config::write_atomically(path, contents.as_bytes())
-        .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)))
+        .and_then(|()| crate::sys::fs::set_mode(path, 0o600))
         .with_context(|| format!("writing {}", path.display()))
 }
 

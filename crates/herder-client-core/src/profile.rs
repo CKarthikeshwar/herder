@@ -12,8 +12,10 @@
 use std::fs::{self, DirBuilder, File, OpenOptions};
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, Write};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -206,11 +208,11 @@ pub(crate) fn update<T>(
 pub(crate) fn lock(dir: &Path, name: &str) -> Result<File, String> {
     create_private_dir(dir)?;
     let path = dir.join(name);
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options
         .open(&path)
         .map_err(|err| format!("opening {}: {err}", path.display()))?;
     file.lock()
@@ -218,7 +220,7 @@ pub(crate) fn lock(dir: &Path, name: &str) -> Result<File, String> {
     Ok(file)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 /// What identifies the profile file's current version: it is replaced, never written in
 /// place, so a change gives it a new inode. `None` while there is no file.
 pub(crate) fn stamp(dir: &Path) -> Option<(u64, u64, i64, i64, u64)> {
@@ -229,6 +231,18 @@ pub(crate) fn stamp(dir: &Path) -> Option<(u64, u64, i64, i64, u64)> {
         meta.mtime(),
         meta.mtime_nsec(),
         meta.size(),
+    ))
+}
+
+#[cfg(windows)]
+/// What identifies the profile file's current version. Windows has no stable inode here, so
+/// this goes by the file's times (in 100 ns steps) and size. `None` while there is no file.
+pub(crate) fn stamp(dir: &Path) -> Option<(u64, u64, u64)> {
+    let meta = fs::metadata(dir.join(FILE)).ok()?;
+    Some((
+        meta.creation_time(),
+        meta.last_write_time(),
+        meta.file_size(),
     ))
 }
 
@@ -269,16 +283,19 @@ pub(crate) fn write_private(dir: &Path, file: &str, bytes: &[u8]) -> Result<(), 
         WRITES.fetch_add(1, Ordering::Relaxed)
     ));
     let write = || -> io::Result<()> {
-        let mut out = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut out = options.open(&tmp)?;
         out.write_all(bytes)?;
         out.sync_all()?;
+        drop(out);
         fs::rename(&tmp, dir.join(file))?;
-        File::open(dir)?.sync_all()
+        // Windows has no way to sync a directory.
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?;
+        Ok(())
     };
     write().map_err(|err| {
         let _ = fs::remove_file(&tmp);
@@ -287,11 +304,14 @@ pub(crate) fn write_private(dir: &Path, file: &str, bytes: &[u8]) -> Result<(), 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Creates `dir` with mode 0700 if missing.
+/// Creates `dir` with mode 0700 if missing. On Windows it inherits its parent's ACL, which
+/// under the user's profile is private to them.
 fn create_private_dir(dir: &Path) -> Result<(), String> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder
         .create(dir)
         .map_err(|err| format!("creating {}: {err}", dir.display()))
 }
@@ -436,6 +456,7 @@ use web::{read, write};
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
@@ -468,8 +489,11 @@ mod tests {
         save(&dir, std::slice::from_ref(&machine)).unwrap();
         assert_ne!(stamp(&dir), first);
         assert_eq!(load(&dir).unwrap(), [machine]);
-        let mode = fs::metadata(dir.join(FILE)).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(dir.join(FILE)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         fs::write(dir.join(FILE), "not json").unwrap();
         assert!(matches!(load(&dir), Err(Error::Local { .. })));
     }

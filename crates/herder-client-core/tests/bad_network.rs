@@ -473,6 +473,8 @@ fn small_buffers(hop: bool) -> TcpSocket {
     };
     socket.set_recv_buffer_size(receive).unwrap();
     socket.set_send_buffer_size(send).unwrap();
+    // Windows chooses the segment size itself.
+    #[cfg(unix)]
     socket2::SockRef::from(&socket).set_tcp_mss(1460).unwrap();
     socket
 }

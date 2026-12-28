@@ -1642,7 +1642,8 @@ pub(crate) fn cap_permission(requested: PermissionMode, max: PermissionMode) -> 
         PermissionMode::ReadOnly => 0,
         PermissionMode::Ask => 1,
         PermissionMode::AutoEdit => 2,
-        PermissionMode::FullAccess => 3,
+        PermissionMode::Auto => 3,
+        PermissionMode::FullAccess => 4,
     };
     if rank(requested) <= rank(max) {
         requested

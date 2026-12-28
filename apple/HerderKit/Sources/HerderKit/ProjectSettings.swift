@@ -254,7 +254,7 @@ struct ProjectSettingsForm: View {
                         // No mode set starts sessions asking, as Ask does. A menu where the four
                         // segments do not fit, as on a phone.
                         let selection = Binding(get: { mode ?? .ask }, set: { mode = $0 })
-                        let modes = [PermissionMode.readOnly, .ask, .autoEdit, .fullAccess]
+                        let modes = [PermissionMode.readOnly, .ask, .autoEdit, .auto, .fullAccess]
                         ViewThatFits(in: .horizontal) {
                             Picker("Permissions", selection: selection) {
                                 ForEach(modes, id: \.self) { Text($0.label).tag($0) }

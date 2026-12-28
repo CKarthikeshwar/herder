@@ -5,7 +5,7 @@
 //! client holds that certificate's key, and [`crate::auth::Auth`] decides afterwards whether the
 //! device is paired.
 
-use std::fs::{self, File};
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -150,9 +150,7 @@ fn create(dir: &Path, host_name: &str) -> Result<()> {
         generated.signing_key.serialize_pem().as_bytes(),
     )?;
     write_private(dir, CERT_FILE, generated.cert.pem().as_bytes())?;
-    File::open(dir)
-        .and_then(|dir| dir.sync_all())
-        .with_context(|| format!("syncing {}", dir.display()))
+    crate::sys::fs::sync_dir(dir).with_context(|| format!("syncing {}", dir.display()))
 }
 
 #[cfg(test)]

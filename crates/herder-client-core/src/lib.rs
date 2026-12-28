@@ -792,6 +792,23 @@ impl Client {
         sign_in::log_in(self, machine, shown).await
     }
 
+    /// Pairs this device with the machine at `hosts`, of certificate `fingerprint`, with a
+    /// one-time pairing `code` its owner minted on the machine, and saves the machine: how the
+    /// herder-ck launcher signs its app window in on Windows, with no passkey. Fails with
+    /// `Rejected` when the code is wrong, expired or used, and `Unreachable` when no address
+    /// answers.
+    pub async fn pair_with_code(
+        &self,
+        hosts: Vec<String>,
+        fingerprint: String,
+        code: String,
+    ) -> Result<Machine, Error> {
+        self.live()?;
+        #[cfg(target_arch = "wasm32")]
+        profile::ready(&self.inner.config_dir).await?;
+        sign_in::pair(self, hosts, fingerprint, code).await
+    }
+
     /// Starts signing in with a browser to the login proxy in front of `address`, one of the
     /// machine's tunnel URLs: Cloudflare Access with an identity provider, as
     /// `cloudflared access login` does. Open [`FrontDoorSignIn::url`] in a browser, then wait

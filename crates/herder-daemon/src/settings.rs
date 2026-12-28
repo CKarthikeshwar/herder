@@ -18,10 +18,11 @@ use std::time::Duration;
 use herder_protocol::{
     CommandBody, CommandResult, DaemonSettings, ErrorCode, ErrorInfo, UpdateWhen,
 };
-use nix::ifaddrs::getifaddrs;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
+
+use crate::sys;
 
 use crate::config::{self, Config, Mode};
 use crate::fanout::Fanout;
@@ -297,12 +298,7 @@ fn is_local(ip: IpAddr) -> bool {
     if ip.is_unspecified() || ip.is_loopback() {
         return true;
     }
-    getifaddrs().into_iter().flatten().any(|interface| {
-        interface.address.is_some_and(|address| {
-            address.as_sockaddr_in().map(|v4| IpAddr::V4(v4.ip())) == Some(ip)
-                || address.as_sockaddr_in6().map(|v6| IpAddr::V6(v6.ip())) == Some(ip)
-        })
-    })
+    sys::interfaces().iter().any(|interface| interface.ip == ip)
 }
 
 fn error(code: ErrorCode, message: impl Into<String>) -> ErrorInfo {

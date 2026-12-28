@@ -293,19 +293,49 @@ pub fn ModelPicker(
             })
             .collect_view()
     };
+    // The panel opens on the side of the chip with more room, no taller than that room, so it
+    // never runs off the window: above a composer at the foot of a session, below one at the
+    // top of a new session.
+    let picker = NodeRef::<leptos::html::Div>::new();
+    let placement = RwSignal::new((false, 480.0_f64));
+    let toggle = move |_| {
+        if !open.get_untracked()
+            && let Some(chip) = picker.get_untracked()
+        {
+            let rect = chip.get_bounding_client_rect();
+            let height = web_sys::window()
+                .and_then(|window| window.inner_height().ok())
+                .and_then(|height| height.as_f64())
+                .unwrap_or(800.0);
+            let above = rect.top() - 16.0;
+            let below = height - rect.bottom() - 16.0;
+            placement.set(if above >= below {
+                (false, above)
+            } else {
+                (true, below)
+            });
+        }
+        open.update(|open| *open = !*open);
+    };
     view! {
-        <div class="model-picker">
+        <div class="model-picker" node_ref=picker>
             <button
                 class="chip model-chip"
                 data-action="model-menu"
                 aria-expanded=move || open.get().to_string()
-                on:click=move |_| open.update(|open| *open = !*open)
+                on:click=toggle
             >
                 <span class="chip-text">{chip}</span>
                 <span aria-hidden="true">" ▾"</span>
             </button>
             <Show when=move || open.get()>
-                <div class="picker-panel" role="dialog" aria-label="Account, model and permissions">
+                <div
+                    class="picker-panel"
+                    class:below=move || placement.get().0
+                    style=move || format!("max-height: {}px", placement.get().1.max(160.0).floor())
+                    role="dialog"
+                    aria-label="Account, model and permissions"
+                >
                     <label for="picker-account">"Account"</label>
                     <select id="picker-account" name="account" on:change=on_account>
                         {move || current().is_none().then(|| view! { <option value="" selected>"Pick an account"</option> })}

@@ -1156,7 +1156,7 @@ impl Config {
     /// `explicit` is the path given by `--config` or `HERDER_CONFIG`; it must exist. Without it,
     /// `$XDG_CONFIG_HOME/herder/daemon.toml` is read, and a missing file means defaults.
     pub fn load(explicit: Option<&Path>) -> Result<Self> {
-        Self::load_with_env(explicit, |key| std::env::var_os(key))
+        Self::load_with_env(explicit, env_var)
     }
 
     fn load_with_env(
@@ -1182,7 +1182,7 @@ impl Config {
     /// would at its next start.
     pub fn load_file(path: &Path) -> Result<Self> {
         let file = read(path)?.unwrap_or_default();
-        resolve(path.to_owned(), file, &|key| std::env::var_os(key))
+        resolve(path.to_owned(), file, &env_var)
     }
 
     /// The daemon-wide settings, as clients see them.
@@ -1828,7 +1828,7 @@ fn resolve_projects(
 /// file if it does not exist. The file is replaced atomically, and only if it still loads with
 /// the new entry as `account_id`: an id or config dir already in use fails, changing nothing.
 pub fn append_account(path: &Path, account_id: &AccountId, account: &AccountConfig) -> Result<()> {
-    append_account_with_env(path, account_id, account, |key| std::env::var_os(key))
+    append_account_with_env(path, account_id, account, env_var)
 }
 
 pub(crate) fn append_account_with_env(
@@ -1994,7 +1994,7 @@ pub(crate) fn set_account_settings(
     }
     let text = doc.to_string();
     let file: ConfigFile = toml::from_str(&text)?;
-    let accounts = resolve_accounts(file.accounts, &|key| std::env::var_os(key))?;
+    let accounts = resolve_accounts(file.accounts, &env_var)?;
     let account = accounts
         .get(account_id)
         .context("account disappeared from config")?
@@ -2070,7 +2070,7 @@ pub(crate) fn use_hub_accounts(
 /// The `[projects]` table and `[[project]]` entries of the config file at `path`, resolved as
 /// [`Config::load`] resolves them; the defaults when the file does not exist.
 pub fn read_projects(path: &Path) -> Result<ProjectsConfig> {
-    let env = |key: &str| std::env::var_os(key);
+    let env = env_var;
     let file = read(path)?.unwrap_or_default();
     let accounts = resolve_accounts(file.accounts, &env)?;
     resolve_projects(file.projects, file.project, &accounts, &env)
@@ -2223,6 +2223,7 @@ pub fn set_project_settings(
             PermissionMode::ReadOnly => "read_only",
             PermissionMode::Ask => "ask",
             PermissionMode::AutoEdit => "auto_edit",
+            PermissionMode::Auto => "auto",
             PermissionMode::FullAccess => "full_access",
         });
         let account = settings.default_account.as_ref().map(AccountId::as_str);
@@ -2390,6 +2391,7 @@ pub fn set_hub_work(path: &Path, work: HubWorkConfig) -> Result<()> {
             PermissionMode::ReadOnly => "read_only",
             PermissionMode::Ask => "ask",
             PermissionMode::AutoEdit => "auto_edit",
+            PermissionMode::Auto => "auto",
             PermissionMode::FullAccess => "full_access",
         };
         edit.set(&["hub_work"], "max_permission", Some(mode.into()))?;
@@ -2785,7 +2787,7 @@ fn edit_file(
     let _write = CONFIG_WRITE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let env = |key: &str| std::env::var_os(key);
+    let env = env_var;
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
@@ -2809,8 +2811,8 @@ fn edit_file(
 /// Replaces `path` with `data` through a temporary file in its directory, which is created if
 /// needed; a new file is owner-only, an existing one keeps its permissions.
 pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
+    use crate::sys::fs::OpenOptionsExt;
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
     let dir = path
         .parent()
@@ -2818,7 +2820,7 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let mode = match std::fs::metadata(path) {
-        Ok(meta) => meta.permissions().mode() & 0o7777,
+        Ok(meta) => crate::sys::fs::mode(&meta) & 0o7777,
         Err(err) if err.kind() == io::ErrorKind::NotFound => 0o600,
         Err(err) => return Err(err),
     };
@@ -2832,11 +2834,11 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
             .mode(mode)
             .open(&tmp)?;
         // `mode` is masked by the umask on create; set it exactly.
-        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        crate::sys::fs::set_file_mode(&file, mode)?;
         file.write_all(data)?;
         file.sync_all()?;
         std::fs::rename(&tmp, path)?;
-        std::fs::File::open(dir)?.sync_all()
+        crate::sys::fs::sync_dir(dir)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -3039,6 +3041,8 @@ pub(crate) fn resolve_path(
     path: &Path,
     env: &impl Fn(&str) -> Option<OsString>,
 ) -> Result<PathBuf> {
+    let path = crate::sys::fs::from_client_path(path);
+    let path = path.as_path();
     let path = match path.strip_prefix("~") {
         Ok(rest) => match env("HOME").map(PathBuf::from) {
             Some(home) if home.is_absolute() => home.join(rest),
@@ -3068,6 +3072,16 @@ fn read(path: &Path) -> Result<Option<ConfigFile>> {
         toml::from_str(&text).with_context(|| format!("invalid config file {}", path.display()))?;
     file.migrated = migrated;
     Ok(Some(file))
+}
+
+/// The environment variable `key`. Windows names the home directory `USERPROFILE` and sets
+/// `HOME` only in some shells, so there the one stands in for the other.
+pub(crate) fn env_var(key: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(key).or_else(|| {
+        (cfg!(windows) && key == "HOME")
+            .then(|| std::env::var_os("USERPROFILE"))
+            .flatten()
+    })
 }
 
 /// An XDG base directory: `$var` when set to an absolute path, else `$HOME/<fallback>`.
@@ -4789,7 +4803,7 @@ mod tests {
         assert_eq!(updated.config_dir, Some(new_dir));
         let loaded: ConfigFile = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
-            resolve_accounts(loaded.accounts, &|key| std::env::var_os(key)).unwrap()[&id],
+            resolve_accounts(loaded.accounts, &env_var).unwrap()[&id],
             updated
         );
     }
@@ -5072,7 +5086,7 @@ mod tests {
         let load = || {
             let file: ConfigFile =
                 toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            resolve_accounts(file.accounts, &|key| std::env::var_os(key)).unwrap()[&id].clone()
+            resolve_accounts(file.accounts, &env_var).unwrap()[&id].clone()
         };
         let rotating = load();
         assert!(!rotating.fallback, "an account rotates by default");

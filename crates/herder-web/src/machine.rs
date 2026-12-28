@@ -280,10 +280,11 @@ pub fn updating(update: Option<&UpdateStage>) -> bool {
 }
 
 /// The permission modes, least first, as the apps list them.
-pub const MODES: [PermissionMode; 4] = [
+pub const MODES: [PermissionMode; 5] = [
     PermissionMode::ReadOnly,
     PermissionMode::Ask,
     PermissionMode::AutoEdit,
+    PermissionMode::Auto,
     PermissionMode::FullAccess,
 ];
 
@@ -293,6 +294,7 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "Read only",
         PermissionMode::Ask => "Ask",
         PermissionMode::AutoEdit => "Auto edit",
+        PermissionMode::Auto => "Auto",
         PermissionMode::FullAccess => "Full access",
     }
 }
@@ -303,6 +305,7 @@ pub fn mode_key(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "read_only",
         PermissionMode::Ask => "ask",
         PermissionMode::AutoEdit => "auto_edit",
+        PermissionMode::Auto => "auto",
         PermissionMode::FullAccess => "full_access",
     }
 }

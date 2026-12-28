@@ -41,11 +41,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::sys::ipc::BlockingStream;
 use anyhow::{Context, Result, anyhow, bail};
 use herder_protocol::SessionId;
 use serde::{Deserialize, Serialize};
@@ -241,10 +240,19 @@ fn write_scripts(dir: &Path, scripts: &[(&str, String)]) -> Result<()> {
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     for (name, script) in scripts {
         let path = dir.join(name);
+        // Unchanged: leave it, so a hook git is running now is not replaced under it. Windows
+        // has no mode to check.
+        if fs::read_to_string(&path).is_ok_and(|current| current == *script)
+            && (cfg!(windows)
+                || fs::metadata(&path)
+                    .is_ok_and(|meta| crate::sys::fs::mode(&meta) & 0o777 == 0o755))
+        {
+            continue;
+        }
         let tmp = dir.join(format!(".{name}.tmp"));
         fs::write(&tmp, script)
-            .and_then(|()| fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)))
-            .and_then(|()| fs::rename(&tmp, &path))
+            .and_then(|()| crate::sys::fs::set_mode(&tmp, 0o755))
+            .and_then(|()| crate::sys::fs::rename(&tmp, &path))
             .with_context(|| format!("writing {}", path.display()))?;
     }
     Ok(())
@@ -375,7 +383,7 @@ pub fn pre_push(
 }
 
 fn send(socket: &Path, report: &Report) -> Result<Reply> {
-    let mut stream = UnixStream::connect(socket)?;
+    let mut stream = BlockingStream::connect(socket)?;
     stream.set_read_timeout(Some(CLIENT_TIMEOUT))?;
     stream.set_write_timeout(Some(CLIENT_TIMEOUT))?;
     let mut line = serde_json::to_string(report)?;

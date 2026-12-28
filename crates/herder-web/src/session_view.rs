@@ -582,19 +582,44 @@ pub fn SessionView(
     let terminal = RwSignal::new(false);
     let shows_terminal = move || terminal.get() && owner.get();
     let pane = (ctx.clone(), via.clone(), session_id.clone());
+    // The agent's browser, live, in the transcript's place.
+    let browser = RwSignal::new(false);
+    let shows_browser = move || browser.get() && !shows_terminal();
+    let browser_pane = (ctx.clone(), via.clone(), session_id.clone());
+    // The Browser button shows once the agent used its browser, or while the panel is open.
+    let browser_used = {
+        let live = here.live;
+        Memo::new(move |_| {
+            live.len.get();
+            live.session.with_value(|session| {
+                session.entries.iter().any(|entry| {
+                    matches!(entry, Entry::Item(item)
+                        if matches!(&item.body, ItemBody::ToolCall { name, .. } if crate::browser_names::is_browser_tool(name)))
+                })
+            })
+        })
+    };
 
     // A comment on a passage of the transcript, on its way to the composer.
     let commented = RwSignal::new(None::<String>);
     let comment = Callback::new(move |text: String| commented.set(Some(text)));
     view! {
-        <div class="session-view" class:with-inspector=side class:terminal-open=shows_terminal data-session=session_id.to_string()>
+        <div class="session-view" class:with-inspector=side class:terminal-open=shows_terminal class:browser-open=shows_browser data-session=session_id.to_string()>
             <div class="session-main">
-                <SessionHeader here=here listed=listed agent=agent back=back owner=owner terminal=terminal />
+                <SessionHeader here=here listed=listed agent=agent back=back owner=owner terminal=terminal browser=browser browser_used=browser_used />
                 <ActsFor here=here />
                 <FindBar here=here />
                 {move || failed.get().map(|why| view! { <p class="error session-error">{why}</p> })}
                 <Show when=shows_terminal>
                     <TerminalPane ctx=pane.0.clone() host=pane.1.clone() session_id=pane.2.clone() />
+                </Show>
+                <Show when=shows_browser>
+                    <crate::browser_view::BrowserPane
+                        ctx=browser_pane.0.clone()
+                        host=browser_pane.1.clone()
+                        session_id=browser_pane.2.clone()
+                        comment=comment
+                    />
                 </Show>
                 <div class="transcript-frame">
                     <Transcript here=here comment=comment />
@@ -637,6 +662,8 @@ fn SessionHeader(
     back: Callback<()>,
     owner: Memo<bool>,
     terminal: RwSignal<bool>,
+    browser: RwSignal<bool>,
+    browser_used: Memo<bool>,
 ) -> impl IntoView {
     let (head, machine, ui) = (here.live.head, here.machine, here.ui);
     // The person's agent goes by the name its hub has for it, also from a machine that does
@@ -706,13 +733,30 @@ fn SessionHeader(
                 </p>
             </div>
             <div class="header-actions">
+                <Show when=move || browser_used.get() || browser.get()>
+                <button
+                    class="secondary browser-toggle"
+                    data-action="browser"
+                    aria-pressed=move || browser.get().to_string()
+                    title=move || if browser.get() { "Back to the chat" } else { "The agent's browser, live" }
+                    on:click=move |_| {
+                        terminal.set(false);
+                        browser.update(|shown| *shown = !*shown);
+                    }
+                >
+                    {move || if browser.get() { "Chat" } else { "Browser" }}
+                </button>
+                </Show>
                 <Show when=move || owner.get()>
                     <button
                         class="secondary terminal-toggle"
                         data-action="terminal"
                         aria-pressed=move || terminal.get().to_string()
                         title=move || if terminal.get() { "Back to the chat" } else { "A shell in this session's worktree" }
-                        on:click=move |_| terminal.update(|shown| *shown = !*shown)
+                        on:click=move |_| {
+                            browser.set(false);
+                            terminal.update(|shown| *shown = !*shown);
+                        }
                     >
                         {move || if terminal.get() { "Chat" } else { "Terminal" }}
                     </button>
@@ -930,7 +974,8 @@ fn EntryRow(here: Here, at: usize) -> impl IntoView {
             }
             ItemBody::ToolCall { name, input } => {
                 let tool = live.tool(&item.id);
-                view! { <ToolRow at=at name=name summary=tool_summary(&input) tool=tool /> }.into_any()
+                let diff = crate::diff::changes(&name, &input);
+                view! { <ToolRow here=here at=at name=name summary=tool_summary(&input) tool=tool diff=diff /> }.into_any()
             }
             // Shown in its call's row.
             ItemBody::ToolResult { .. } | ItemBody::Unknown => ().into_any(),
@@ -987,9 +1032,17 @@ fn EntryRow(here: Here, at: usize) -> impl IntoView {
     }
 }
 
-/// A tool call as one quiet row; opened, its output.
+/// A tool call as one quiet row; opened, what it changed and its output. A call that edits
+/// files shows the lines it added and removed, and opens on them.
 #[component]
-fn ToolRow(at: usize, name: String, summary: String, tool: ArcRwSignal<Tool>) -> impl IntoView {
+fn ToolRow(
+    here: Here,
+    at: usize,
+    name: String,
+    summary: String,
+    tool: ArcRwSignal<Tool>,
+    diff: Option<Vec<crate::diff::FileDiff>>,
+) -> impl IntoView {
     let state = {
         let tool = tool.clone();
         move || {
@@ -1001,20 +1054,116 @@ fn ToolRow(at: usize, name: String, summary: String, tool: ArcRwSignal<Tool>) ->
             })
         }
     };
+    // A screenshot the agent took shows as a picture above its output.
+    let shot = {
+        let (tool, name) = (tool.clone(), name.clone());
+        Memo::new(move |_| {
+            tool.with(|tool| tool.result.as_ref().and_then(|(output, _)| crate::browser_names::shot_number(&name, output)))
+        })
+    };
+    let picture = move || {
+        shot.get().map(|number| {
+            view! {
+                <crate::browser_view::BrowserShot
+                    ctx=here.ctx.get_value()
+                    host=here.via.get_value()
+                    session_id=here.session_id.get_value()
+                    number=number
+                    image=here.ui.image
+                />
+            }
+        })
+    };
     let output = move || {
         tool.with(|tool| tool.result.clone()).map(|(output, _)| {
             view! { <pre class="tool-output">{output}</pre> }
         })
     };
+    let counts = diff.as_deref().map(crate::diff::totals).map(|(added, removed)| {
+        view! {
+            <span class="diff-counts mono">
+                <span class="diff-add">{format!("+{added}")}</span>
+                " "
+                <span class="diff-del">{format!("−{removed}")}</span>
+            </span>
+        }
+    });
+    let edits = diff.is_some();
+    // A screenshot shows opened.
+    let screenshot = name.ends_with("browser_screenshot");
+    // A small change shows opened; a large one waits to be opened.
+    let small = diff
+        .as_deref()
+        .map(crate::diff::totals)
+        .is_some_and(|(added, removed)| added + removed <= 30);
+    let files = diff.map(|files| {
+        files
+            .into_iter()
+            .map(|file| view! { <DiffView file=file /> })
+            .collect_view()
+    });
     view! {
-        <details class="entry tool" data-entry=at>
+        <details class="entry tool" class:edits=edits data-entry=at open=small || screenshot>
             <summary>
                 <span class=move || format!("tool-state {}", state()) aria-hidden="true"></span>
                 <span class="tool-name">{name}</span>
                 <span class="tool-summary mono">{summary}</span>
+                {counts}
             </summary>
+            {files}
+            {picture}
             {output}
         </details>
+    }
+}
+
+/// One file's change: its path, then its lines, each marked added, removed or kept; a long
+/// stretch kept unchanged folds to a line that says how many.
+#[component]
+fn DiffView(file: crate::diff::FileDiff) -> impl IntoView {
+    use crate::diff::Line;
+    const CONTEXT: usize = 3;
+    let lines = &file.lines;
+    // Which lines show: every change, with a few kept lines around it.
+    let near = |i: usize| {
+        let lo = i.saturating_sub(CONTEXT);
+        let hi = (i + CONTEXT + 1).min(lines.len());
+        lines[lo..hi].iter().any(|l| matches!(l, Line::Added(_) | Line::Removed(_)))
+    };
+    let mut rows = Vec::new();
+    let mut hidden = 0usize;
+    for (i, line) in lines.iter().enumerate() {
+        if matches!(line, Line::Same(_)) && !near(i) {
+            hidden += 1;
+            continue;
+        }
+        if hidden > 0 {
+            rows.push(view! { <span class="diff-line gap">{format!("{hidden} unchanged lines")}</span> }.into_any());
+            hidden = 0;
+        }
+        rows.push(match line {
+            Line::Same(text) => view! { <span class="diff-line same">{text.clone()}</span> }.into_any(),
+            Line::Added(text) => view! { <span class="diff-line add">{text.clone()}</span> }.into_any(),
+            Line::Removed(text) => view! { <span class="diff-line del">{text.clone()}</span> }.into_any(),
+            Line::Gap => view! { <span class="diff-line gap">"⋯"</span> }.into_any(),
+        });
+    }
+    if hidden > 0 {
+        rows.push(view! { <span class="diff-line gap">{format!("{hidden} unchanged lines")}</span> }.into_any());
+    }
+    let (added, removed) = file.counts();
+    view! {
+        <div class="diff">
+            <div class="diff-head">
+                <span class="diff-path mono">{file.path.clone()}</span>
+                <span class="diff-counts mono">
+                    <span class="diff-add">{format!("+{added}")}</span>
+                    " "
+                    <span class="diff-del">{format!("−{removed}")}</span>
+                </span>
+            </div>
+            <pre class="diff-body">{rows}</pre>
+        </div>
     }
 }
 
@@ -1122,14 +1271,48 @@ fn ApprovalCard(
         || view! { <span class="request-more secondary-text">{format!("+{more} more")}</span> },
     );
     let id = approval.id.clone();
-    let answer = move |decision| {
+    let answer = {
+        let (session_id, id) = (session_id.clone(), id.clone());
+        move |decision| {
+            let (session_id, approval_id) = (session_id.clone(), id.clone());
+            move |_| {
+                send.run(CommandBody::AnswerApproval {
+                    session_id: session_id.clone(),
+                    approval_id: approval_id.clone(),
+                    decision,
+                });
+            }
+        }
+    };
+    let allow_always = {
+        let (session_id, approval_id) = (session_id.clone(), id.clone());
+        move |_| {
+            send.run(CommandBody::AllowForSession {
+                session_id: session_id.clone(),
+                approval_id: approval_id.clone(),
+            });
+        }
+    };
+    // Deny, and tell the agent what to do instead: the note follows as the next message.
+    let noting = RwSignal::new(false);
+    let note = RwSignal::new(String::new());
+    let deny_with_note = {
         let (session_id, approval_id) = (session_id.clone(), id.clone());
         move |_| {
             send.run(CommandBody::AnswerApproval {
                 session_id: session_id.clone(),
                 approval_id: approval_id.clone(),
-                decision,
+                decision: ApprovalDecision::Deny,
             });
+            let text = note.get_untracked().trim().to_owned();
+            if !text.is_empty() {
+                send.run(CommandBody::SendPrompt {
+                    session_id: session_id.clone(),
+                    text,
+                    images: Vec::new(),
+                    files: Vec::new(),
+                });
+            }
         }
     };
     let why = why(
@@ -1148,10 +1331,43 @@ fn ApprovalCard(
             </header>
             <p class="request-text">{approval.summary.clone()}</p>
             {why}
-            <div class="request-actions">
-                <button class="secondary big" data-action="deny" on:click=answer(ApprovalDecision::Deny)>"Deny"</button>
-                <button class="primary big" data-action="allow" on:click=answer(ApprovalDecision::Allow)>"Allow"</button>
-            </div>
+            <Show
+                when=move || noting.get()
+                fallback=move || view! {
+                    <div class="request-actions">
+                        <button class="link request-instead" data-action="deny-with-note" on:click=move |_| noting.set(true)>
+                            "Do something else…"
+                        </button>
+                        <button class="secondary big" data-action="deny" on:click=answer(ApprovalDecision::Deny)>"Deny"</button>
+                        <button
+                            class="secondary big"
+                            data-action="allow-for-session"
+                            title="Allow this, and the same request again for the rest of this session"
+                            on:click=allow_always.clone()
+                        >
+                            "Allow for session"
+                        </button>
+                        <button class="primary big" data-action="allow" on:click=answer(ApprovalDecision::Allow)>"Allow"</button>
+                    </div>
+                }
+            >
+                <div class="request-note">
+                    <textarea
+                        class="request-note-text"
+                        rows="2"
+                        placeholder="Tell it what to do instead"
+                        aria-label="What to do instead"
+                        prop:value=move || note.get()
+                        on:input=move |ev| note.set(event_target_value(&ev))
+                    ></textarea>
+                    <div class="request-actions">
+                        <button class="secondary big" on:click=move |_| noting.set(false)>"Back"</button>
+                        <button class="primary big" data-action="deny-and-send" on:click=deny_with_note.clone()>
+                            "Deny and send"
+                        </button>
+                    </div>
+                </div>
+            </Show>
         </section>
     }
 }

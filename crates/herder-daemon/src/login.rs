@@ -41,11 +41,11 @@
 //!
 //! Owner-only access is enforced before commands get here, by [`crate::auth::authorize`].
 
+use crate::sys::fs::DirBuilderExt;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::io::Read;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -334,9 +334,13 @@ impl Logins {
         label: Option<&str>,
         endpoint: Endpoint,
     ) -> Result<(), ErrorInfo> {
-        self.add_endpoint_with_env(account_id, provider, label, endpoint, |key| {
-            std::env::var_os(key)
-        })
+        self.add_endpoint_with_env(
+            account_id,
+            provider,
+            label,
+            endpoint,
+            crate::config::env_var,
+        )
     }
 
     fn add_endpoint_with_env(
@@ -416,7 +420,7 @@ impl Logins {
         account: &NewAccount<'_>,
         logging_in: &[AccountId],
     ) -> Result<Login, ErrorInfo> {
-        self.start_with_env(account, logging_in, |key| std::env::var_os(key))
+        self.start_with_env(account, logging_in, crate::config::env_var)
     }
 
     fn start_with_env(
@@ -517,7 +521,7 @@ impl Logins {
         account_id: &AccountId,
         logging_in: &[AccountId],
     ) -> Result<Login, ErrorInfo> {
-        self.again_with_env(account_id, logging_in, |key| std::env::var_os(key))
+        self.again_with_env(account_id, logging_in, crate::config::env_var)
     }
 
     fn again_with_env(

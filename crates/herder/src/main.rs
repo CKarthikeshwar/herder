@@ -4,10 +4,12 @@ mod account;
 mod artifact;
 mod dev;
 mod doctor;
+mod exec;
 mod fork;
 mod hook;
 mod hub;
 mod login;
+mod open;
 mod pair;
 mod schedule;
 mod secret;
@@ -59,6 +61,8 @@ enum Command {
     /// Sign this terminal in as a person: with its own passkey, made when it claims a machine
     /// from a `herder://own` link, or by a code an app of yours approves.
     Login(login::Args),
+    /// Open the herder app in a window, signed in as this machine's owner.
+    Open(open::Args),
     /// Create, prompt, wait on and archive sessions from scripts.
     Session(session::Args),
     /// Manage a paired machine's provider accounts.
@@ -159,6 +163,7 @@ fn main() -> ExitCode {
         Some(Command::Pair(args)) => pair::run(args).map(|()| ExitCode::SUCCESS),
         Some(Command::Claim { config }) => pair::claim(config).map(|()| ExitCode::SUCCESS),
         Some(Command::Login(args)) => login::run(args).map(|()| ExitCode::SUCCESS),
+        Some(Command::Open(args)) => open::run(args).map(|()| ExitCode::SUCCESS),
         Some(Command::Session(args)) => session::run(args),
         Some(Command::Account(args)) => account::run(args).map(|()| ExitCode::SUCCESS),
         Some(Command::Schedule(args)) => schedule::run(args),
@@ -251,17 +256,13 @@ fn sibling(hub: bool) -> Option<herder_daemon::service::Service> {
 /// Replaces this process with the herder binary run with the same arguments, so a restarted
 /// daemon keeps its process id, as a service manager expects, and reads its config afresh.
 fn restart() -> anyhow::Result<()> {
-    use std::os::unix::process::CommandExt;
-
     let exe = std::env::current_exe()?;
     // After an update replaced the binary, Linux reports the old path with ` (deleted)`.
     let path = exe.to_string_lossy();
     let exe = path
         .strip_suffix(" (deleted)")
         .map_or(exe.clone(), PathBuf::from);
-    let err = std::process::Command::new(&exe)
-        .args(std::env::args_os().skip(1))
-        .exec();
+    let err = exec::replace(std::process::Command::new(&exe).args(std::env::args_os().skip(1)));
     Err(anyhow::Error::new(err).context(format!("restarting {}", exe.display())))
 }
 

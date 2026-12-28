@@ -2,10 +2,10 @@
 //! dir, port and secrets key: what `herder hub install` sets up, and what an owner's
 //! `install_hub` sets up from a client.
 
+use crate::sys::fs::{DirBuilderExt, OpenOptionsExt};
 use std::ffi::OsStr;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};

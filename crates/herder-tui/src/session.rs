@@ -766,15 +766,17 @@ pub fn mode_name(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "read_only",
         PermissionMode::Ask => "ask",
         PermissionMode::AutoEdit => "auto_edit",
+        PermissionMode::Auto => "auto",
         PermissionMode::FullAccess => "full_access",
     }
 }
 
 /// Every permission mode, least permissive first.
-pub const MODES: [PermissionMode; 4] = [
+pub const MODES: [PermissionMode; 5] = [
     PermissionMode::ReadOnly,
     PermissionMode::Ask,
     PermissionMode::AutoEdit,
+    PermissionMode::Auto,
     PermissionMode::FullAccess,
 ];
 

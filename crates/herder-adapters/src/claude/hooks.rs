@@ -23,7 +23,9 @@ pub(super) fn settings(mcp: &McpServer) -> Value {
                 "matcher": "Agent",
                 "hooks": [{
                     "type": "command",
-                    "command": mcp.command.to_string_lossy(),
+                    // Claude Code runs hooks through Git Bash on Windows, which takes `\` as an
+                    // escape; Windows reads `/` as a separator too.
+                    "command": mcp.command.to_string_lossy().replace('\\', "/"),
                     "args": PRE_TOOL_USE_ARGS,
                 }]
             }]
