@@ -2461,8 +2461,9 @@ impl Actor {
         self.report(turn_id, summary, false).await;
     }
 
-    /// Whether the next turn may start: it holds a permit or the host grants one now. Otherwise
-    /// the turn waits in the host's line, and its permit arrives in the actor's loop.
+    /// Whether the next turn may start: it holds a permit or the host grants one now, as it
+    /// does a personal agent unless the daemon is about to stop. Otherwise the turn waits in the host's line, and its permit
+    /// arrives in the actor's loop.
     fn admitted(&mut self) -> bool {
         if self.waiting.is_some() {
             return false;
@@ -2473,7 +2474,11 @@ impl Actor {
         let Some(admission) = self.inner.admission.get() else {
             return true;
         };
-        match admission.request(&self.session.session_id) {
+        let ticket = match self.session.personal_agent {
+            Some(_) => admission.admit_now(&self.session.session_id),
+            None => admission.request(&self.session.session_id),
+        };
+        match ticket {
             Ticket::Admitted(permit) => {
                 self.permit = Some(permit);
                 true
