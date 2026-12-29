@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
+use crate::bridge;
 use crate::paste::{self, InviteLink, Pasted};
 use crate::sign_in;
 
@@ -22,6 +23,9 @@ enum Step {
     Code { code: String, expires: Timestamp },
     /// It failed, and why.
     Failed(String),
+    /// Herder on this computer didn't reach the link's machines either: P40.30's words for a
+    /// link out of a browser's reach, and where to set up remote access.
+    OutOfReach(String),
 }
 
 /// The page a browser with no machine opens on: what herder is here, and the form to sign in.
@@ -76,7 +80,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
     // Runs `action` unless another runs, showing `doing` meanwhile.
     let run =
         move |doing: &'static str,
-              action: std::pin::Pin<Box<dyn Future<Output = Result<(), String>>>>| {
+              action: std::pin::Pin<Box<dyn Future<Output = Result<(), Step>>>>| {
             if matches!(step.get_untracked(), Step::Working(_) | Step::Code { .. }) {
                 return;
             }
@@ -89,7 +93,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                         // Signed in, the app may already have left this page.
                         done.try_run(());
                     }
-                    Err(err) => step.set(Step::Failed(err)),
+                    Err(failed) => step.set(failed),
                 }
             });
         };
@@ -99,8 +103,17 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             .get()
             .and_then(|pasted| pasted.sign_in_targets(&fingerprint.get()))
     };
+    // With `out_of_reach`, the words for a link a browser can't reach, signing in first readies
+    // the page to reach herder on this computer, and reaches the machines through its bridge;
+    // the words show once that reaches nothing either (docs/specs/web-local-bridge.md).
+    let failed = |out_of_reach: Option<String>| {
+        move |err: String| match out_of_reach {
+            Some(why) if bridge::reached_nothing(&err) => Step::OutOfReach(why),
+            _ => Step::Failed(err),
+        }
+    };
     let passkey_ctx = ctx.clone();
-    let with_passkey = move |_| {
+    let with_passkey = move |out_of_reach: Option<String>| {
         let Ok(pasted) = pasted.get() else { return };
         match targets() {
             Ok(targets) => {
@@ -109,7 +122,21 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                 run(
                     "Signing in…",
                     Box::pin(async move {
-                        sign_in::with_passkey(&ctx, targets, pasted.passkeys(), expires).await
+                        let targets = match &out_of_reach {
+                            None => targets,
+                            Some(_) => {
+                                ctx.reach_this_computer(|| {
+                                    step.set(Step::Working(bridge::ASKING));
+                                })
+                                .await
+                                .map_err(Step::Failed)?;
+                                step.set(Step::Working("Signing in…"));
+                                bridge::through(targets)
+                            }
+                        };
+                        sign_in::with_passkey(&ctx, targets, pasted.passkeys(), expires)
+                            .await
+                            .map_err(failed(out_of_reach))
                     }),
                 );
             }
@@ -117,7 +144,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
         }
     };
     let code_ctx = ctx.clone();
-    let with_code = move |_| match targets() {
+    let with_code = move |out_of_reach: Option<String>| match targets() {
         Ok(targets) => {
             let Some(target) = targets.into_iter().next() else {
                 return;
@@ -130,10 +157,20 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             run(
                 "Asking for a code…",
                 Box::pin(async move {
-                    sign_in::with_code(&ctx, target, link_expires, move |code, expires| {
-                        step.set(Step::Code { code, expires })
-                    })
-                    .await
+                    let shown = move |code, expires| step.set(Step::Code { code, expires });
+                    let target = match &out_of_reach {
+                        None => target,
+                        Some(_) => {
+                            ctx.reach_this_computer(|| step.set(Step::Working(bridge::ASKING)))
+                                .await
+                                .map_err(Step::Failed)?;
+                            step.set(Step::Working("Asking for a code…"));
+                            bridge::through(vec![target]).remove(0)
+                        }
+                    };
+                    sign_in::with_code(&ctx, target, link_expires, shown)
+                        .await
+                        .map_err(failed(out_of_reach))
                 }),
             );
         }
@@ -173,19 +210,13 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             .into_iter()
             .map(|machine| machine.fingerprint)
             .collect();
-        if let Some(why) = pasted.out_of_reach(&held) {
-            return Some(
-                view! {
-                    <p class="error" role="alert" data-help="out-of-reach">
-                        {why}
-                        " "
-                        <a href=paste::REMOTE_ACCESS target="_blank" rel="noopener">
-                            "Set up remote access"
-                        </a>
-                    </p>
-                }
-                .into_any(),
-            );
+        // Signing in may still reach them through herder on this computer: the words wait
+        // until that fails too. Claiming and invites don't try.
+        let out_of_reach = pasted.out_of_reach(&held);
+        if let Some(why) = &out_of_reach
+            && !pasted.through_this_computer()
+        {
+            return Some(out_of_reach_view(why.clone()).into_any());
         }
         let view = match pasted {
             Pasted::Own(own) => {
@@ -219,12 +250,14 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             },
             Pasted::Address(_) | Pasted::Fleet(_) | Pasted::Login(_) => {
                 let address = matches!(pasted, Pasted::Address(_));
+                let (with_passkey, with_code) = (with_passkey.clone(), with_code.clone());
+                let for_code = out_of_reach.clone();
                 view! {
                     <div class="actions">
-                        <button class="primary" data-action="passkey" on:click=with_passkey.clone()>
+                        <button class="primary" data-action="passkey" on:click=move |_| with_passkey(out_of_reach.clone())>
                             "Sign in with a passkey"
                         </button>
-                        <button class="secondary" data-action="code" on:click=with_code.clone()>
+                        <button class="secondary" data-action="code" on:click=move |_| with_code(for_code.clone())>
                             "Sign in with a code"
                         </button>
                     </div>
@@ -511,5 +544,20 @@ fn StepView(step: RwSignal<Step>) -> impl IntoView {
             )
         }
         Step::Failed(err) => Some(view! { <p class="error" role="alert">{err}</p> }.into_any()),
+        Step::OutOfReach(why) => Some(out_of_reach_view(why).into_any()),
+    }
+}
+
+/// What the form says of a link none of whose machines a browser reaches (P40.30's words),
+/// with where to set up remote access.
+fn out_of_reach_view(why: String) -> impl IntoView {
+    view! {
+        <p class="error" role="alert" data-help="out-of-reach">
+            {why}
+            " "
+            <a href=paste::REMOTE_ACCESS target="_blank" rel="noopener">
+                "Set up remote access"
+            </a>
+        </p>
     }
 }
