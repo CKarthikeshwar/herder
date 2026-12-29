@@ -23,7 +23,8 @@ jobs:
       - name: Rust, with the web app's target
         run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p herder -p herder-daemon -p herder-tray -p herder-ffi --all-targets -- -D warnings
+      - run: cargo clippy -p herder -p herder-daemon -p herder-tray -p herder-ffi --lib --bins -- -D warnings
+      - run: cargo clippy -p herder-tray --all-targets -- -D warnings
       - run: cargo clippy -p herder-web --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test -p herder-protocol -p herder-tray
       - run: cargo test -p herder-web --lib

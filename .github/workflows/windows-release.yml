@@ -49,8 +49,11 @@ jobs:
       - name: python3, which trunk's build hook runs
         shell: pwsh
         run: |
-          $python = (Get-Command python).Source
-          Copy-Item $python (Join-Path (Split-Path $python) 'python3.exe') -Force
+          if (-not (Get-Command python3 -ErrorAction SilentlyContinue)) {
+            $python = (Get-Command python).Source
+            Copy-Item $python (Join-Path (Split-Path $python) 'python3.exe')
+          }
+          python3 --version
       - name: Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build the installer
