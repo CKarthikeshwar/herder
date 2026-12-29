@@ -41,6 +41,8 @@ jobs:
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Find the wasm-bindgen the lock file pins
         id: wasm-bindgen
         shell: bash
@@ -61,6 +63,11 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: ./scripts/windows-package.ps1
+      - name: Keep the installer with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: herder-ck-installer
+          path: target/installer/
       - name: Publish the release
         shell: pwsh
         env:
@@ -68,7 +75,13 @@ jobs:
         run: |
           $version = $env:TAG.Substring(4)
           $setup = "target/installer/herder-ck-setup-$version.exe"
-          gh release create $env:TAG $setup "$setup.sha256" `
-            --title "herder-ck $version" `
-            --notes-file docs/windows/RELEASE_NOTES.md `
-            --target $env:GITHUB_SHA
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $setup "$setup.sha256" --clobber
+          } else {
+            gh release create $env:TAG $setup "$setup.sha256" `
+              --title "herder-ck $version" `
+              --notes-file docs/windows/RELEASE_NOTES.md `
+              --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
