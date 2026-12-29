@@ -2,7 +2,7 @@
 
 ### New in 1.0.1
 
-Starting at sign-in is now an option in the installer, off unless you tick it. Without it, herder starts when you open herder-ck. Updating from 1.0.0 turns it off: run the installer yourself and tick it to keep it.
+Starting at sign-in is now an option in the installer, off unless you tick it. Without it, herder starts when you open herder-ck. Updating keeps the choice you made before; to change it, run the installer yourself and tick or untick the option.
 
 ### Install
 
