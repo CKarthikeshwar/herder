@@ -8,7 +8,7 @@
 //! is granted. Safari blocks the bridge as mixed content, which the web app learns from the
 //! `WebSocket` constructor throwing.
 
-use herder_client_core::FleetMachine;
+use herder_client_core::{FleetMachine, LoginUri};
 use herder_protocol::{BRIDGE_PORT, bridge_path};
 
 use crate::sign_in_words::UNREACHABLE;
@@ -23,6 +23,33 @@ pub const DENIED: &str = "Your browser blocks this page from reaching herder on 
 
 /// What Safari, which never lets the page reach herder on this computer, says.
 pub const SAFARI: &str = "Open this page in Chrome or Firefox, or use the herder app.";
+
+/// What another browser that refused to open the connection at all says.
+pub const REFUSED: &str = "Your browser refused to connect to herder on this computer. Check \
+     that no setting or extension blocks this page from reaching apps on this device, then try \
+     again.";
+
+/// What the page says when what answers on herder's port never closes the page's first
+/// connection: not herder, or a herder that hangs.
+pub const NO_ANSWER: &str = "herder on this computer didn't answer. Another program may be \
+     using its port, 7450: restart herder there, then try again.";
+
+/// How long the page waits for its first connection to herder on this computer to close:
+/// long enough for the person to answer the browser's question when it asks, and short
+/// otherwise, when herder closes it at once.
+pub fn probe_timeout(asks: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if asks { 120 } else { 10 })
+}
+
+/// What the page says when the browser refused to open the connection, by its `user_agent`:
+/// Safari and other WebKit browsers block it as mixed content, others for reasons of their own.
+pub fn refused(user_agent: &str) -> &'static str {
+    let webkit = user_agent.contains("AppleWebKit")
+        && !["Chrome", "Chromium", "Firefox"]
+            .iter()
+            .any(|other| user_agent.contains(other));
+    if webkit { SAFARI } else { REFUSED }
+}
 
 /// What the sign-in form shows while the browser asks the person.
 pub const ASKING: &str = "Allow this page to reach herder on this computer…";
@@ -67,6 +94,31 @@ pub fn through(targets: Vec<FleetMachine>) -> Vec<FleetMachine> {
         .collect()
 }
 
+/// The `herder://login` link that opens the herder app on this computer at the approval of
+/// `code`, the login of `target`; `None` unless `target` signs in through the bridge first. The
+/// app checks with its own daemon that the login came through this computer's bridge before it
+/// says so, so the link vouches for nothing itself. It names the machine by its own addresses,
+/// never the bridge's.
+pub fn app_link(target: &FleetMachine, code: &str) -> Option<String> {
+    if !target.hosts.first().is_some_and(|host| is_bridge(host)) {
+        return None;
+    }
+    let hosts: Vec<String> = target
+        .hosts
+        .iter()
+        .filter(|host| !is_bridge(host))
+        .cloned()
+        .collect();
+    (!hosts.is_empty()).then(|| {
+        LoginUri {
+            hosts,
+            fingerprint: target.fingerprint.to_ascii_lowercase(),
+            code: code.to_owned(),
+        }
+        .to_string()
+    })
+}
+
 /// Whether a sign-in through the bridge that failed with `err` reached nothing: herder on this
 /// computer didn't carry it either, so the page says the link is out of reach, as P40.30 does.
 pub fn reached_nothing(err: &str) -> bool {
@@ -104,6 +156,13 @@ impl Permission {
     pub fn allows_on_load(self) -> bool {
         matches!(self, Self::Granted | Self::Unknown)
     }
+
+    /// Whether the browser may ask the person before the page's first connection settles:
+    /// when it says it will, and when it doesn't know the name, as Chrome 142–144, which
+    /// gated loopback under an older one.
+    pub fn may_ask(self) -> bool {
+        matches!(self, Self::Prompt | Self::Unknown)
+    }
 }
 
 /// Whether a page at `hostname` is on this computer itself (`trunk serve`), where reaching
@@ -128,7 +187,11 @@ mod browser {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{DENIED, Permission, SAFARI, UNANSWERED, local_page, probe_url};
+    use futures_util::future::{Either, select};
+
+    use super::{
+        DENIED, NO_ANSWER, Permission, UNANSWERED, local_page, probe_timeout, probe_url, refused,
+    };
 
     /// The page's `loopback-network` permission, read so that an unknown name counts as
     /// [`Permission::Unknown`] rather than failing. Never the legacy `local-network-access`
@@ -181,7 +244,10 @@ mod browser {
             return Err(DENIED.to_owned());
         }
         // Safari throws a SecurityError here: loopback from an https page is mixed content.
-        let probe = web_sys::WebSocket::new(&probe_url()).map_err(|_| SAFARI.to_owned())?;
+        let probe = web_sys::WebSocket::new(&probe_url()).map_err(|_| {
+            let agent = web_sys::window().and_then(|window| window.navigator().user_agent().ok());
+            refused(&agent.unwrap_or_default()).to_owned()
+        })?;
         if before == Permission::Prompt {
             asking();
         }
@@ -193,9 +259,16 @@ mod browser {
             }
         });
         probe.set_onclose(Some(on_close.as_ref().unchecked_ref()));
-        let _ = wait.await;
+        // Whatever holds the port may never close it: the page stops waiting, so the person
+        // can try again.
+        let timeout = gloo_timers::future::sleep(probe_timeout(before.may_ask()));
+        let closed = matches!(select(wait, std::pin::pin!(timeout)).await, Either::Left(_));
         probe.set_onclose(None);
         drop(on_close);
+        if !closed {
+            let _ = probe.close();
+            return Err(NO_ANSWER.to_owned());
+        }
         // Allowed only once the browser asks nothing more: a question closed unanswered would
         // come back with the client's next dial, outside any click.
         match permission().await {
@@ -211,6 +284,50 @@ mod tests {
     use super::*;
 
     const HUB: &str = "AB12000000000000000000000000000000000000000000000000000000000000";
+
+    #[test]
+    fn only_a_login_through_the_bridge_is_offered_to_the_herder_app() {
+        let hub = FleetMachine::at(vec!["10.0.0.2:7447".into()], HUB.into());
+        let bridged = through(vec![hub.clone()]).remove(0);
+        let link = app_link(&bridged, "K7Q-4PD").unwrap();
+        let uri: LoginUri = link.parse().unwrap();
+        assert_eq!(uri.hosts, ["10.0.0.2:7447"]);
+        assert_eq!(uri.fingerprint, HUB.to_ascii_lowercase());
+        assert_eq!(uri.code, "K7Q-4PD");
+        assert!(link.starts_with("herder://login?"), "{link}");
+        // Not through the bridge: the page offers nothing, and types its code as before.
+        assert_eq!(app_link(&hub, "K7Q-4PD"), None);
+        // Nothing to name the machine by but the bridge.
+        let alone = FleetMachine::at(vec![url(HUB).unwrap()], HUB.into());
+        assert_eq!(app_link(&alone, "K7Q-4PD"), None);
+    }
+
+    #[test]
+    fn only_a_webkit_browser_is_told_to_open_the_page_in_another() {
+        let safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+                      (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+        let chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 \
+                      (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
+        let edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like \
+                    Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0";
+        let firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:153.0) Gecko/20100101 \
+                       Firefox/153.0";
+        assert_eq!(refused(safari), SAFARI);
+        for other in [chrome, edge, firefox, ""] {
+            assert_eq!(refused(other), REFUSED, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_page_waits_for_its_first_connection_only_while_the_person_may_answer() {
+        assert_eq!(probe_timeout(false), std::time::Duration::from_secs(10));
+        assert_eq!(probe_timeout(true), std::time::Duration::from_secs(120));
+        // A browser that doesn't know the permission's name may still ask.
+        assert!(Permission::Prompt.may_ask());
+        assert!(Permission::Unknown.may_ask());
+        assert!(!Permission::Granted.may_ask());
+        assert!(!Permission::Denied.may_ask());
+    }
 
     #[test]
     fn the_bridge_names_its_machine_by_fingerprint_on_its_port() {
