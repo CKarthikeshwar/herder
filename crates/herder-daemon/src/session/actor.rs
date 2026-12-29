@@ -1997,21 +1997,23 @@ impl Actor {
         if self.session.status != SessionStatus::Archived {
             return Ok(());
         }
+        // The sweep that asked logs it, once.
+        let unlogged = |err: worktree::Error| error(ErrorCode::Internal, err.to_string());
         let path = Path::new(&self.session.worktree);
-        if let Some(unsaved) = worktree::unsaved(path, pushed)
-            .await
-            .map_err(super::worktree_error)?
-        {
+        if let Some(unsaved) = worktree::unsaved(path, pushed).await.map_err(unlogged)? {
             return Err(error(ErrorCode::Conflict, unsaved.to_string()));
         }
-        // The reflog goes with the worktree: journal what it knows first.
-        self.record_branches().await;
+        // The reflog goes with the worktree: journal what it knows first. An earlier try that
+        // could not delete everything took it already.
+        if worktree::is_checkout(path) {
+            self.record_branches().await;
+        }
         let session = &self.session;
         self.inner
             .worktrees
             .remove(Path::new(&session.repo), Path::new(&session.worktree))
             .await
-            .map_err(super::worktree_error)
+            .map_err(unlogged)
     }
 
     /// Brings an archived session back: its worktree as archive left it, or, once removed,
