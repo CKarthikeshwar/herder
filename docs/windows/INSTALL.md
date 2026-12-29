@@ -37,10 +37,14 @@ Double-click the downloaded file.
 Click through the installer. It:
 
 - installs herder-ck for your Windows user only, in `%LOCALAPPDATA%\Programs\herder-ck`;
-- adds **herder-ck** to the Start menu, and (unless you untick it) its icon by the clock when
-  you sign in;
-- starts herder's background service, which keeps your sessions running when the window is
-  closed.
+- adds **herder-ck** to the Start menu (and, if you tick them, a desktop shortcut and
+  **Start herder-ck when I sign in to Windows**; both are off unless you tick them);
+- sets up herder's background service, which keeps your sessions running when the window is
+  closed. Opening herder-ck starts it; with the sign-in option ticked, it is also ready as soon
+  as you sign in.
+
+Changed your mind about starting at sign-in? Run the installer again and tick or untick the
+option: your sessions and settings are kept.
 
 At the end it tells you if Git or Claude Code is missing.
 

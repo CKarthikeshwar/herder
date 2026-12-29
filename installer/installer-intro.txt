@@ -4,7 +4,7 @@ herder-ck is a modified version of herder (https://github.com/herder-sh/herder),
 
 What this installs, for your Windows user only (no administrator rights needed):
   - herder-ck, in %LOCALAPPDATA%\Programs\herder-ck
-  - a Start menu entry, and an icon by the clock at sign-in
+  - a Start menu entry (starting at sign-in is an option on the next pages, off unless you tick it)
   - herder's background service, which keeps your sessions running when the window is closed
 
 herder-ck also needs Git and Claude Code. The installer tells you at the end if either is missing.

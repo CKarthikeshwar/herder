@@ -20,9 +20,10 @@ In `%LOCALAPPDATA%\Programs\herder-ck`:
   installs updates from this fork's GitHub releases.
 - `web\`: the web app, served by the daemon at <http://127.0.0.1:7449/>.
 
-Also: a Task Scheduler task named `herder` that starts the daemon at sign-in, hidden, and
-restarts it if it stops (logs in `%LOCALAPPDATA%\herder\logs`); the Start menu entry and the
-sign-in shortcut; and, when missing, `%USERPROFILE%\.config\herder\daemon.toml` with
+Also: a Task Scheduler task named `herder` that runs the daemon hidden and
+restarts it if it stops; its sign-in trigger is turned off unless the installer's
+**Start herder-ck when I sign in** option is ticked, and herder-ck starts the task when opened (logs in `%LOCALAPPDATA%\herder\logs`); the Start menu entry and, with that
+option, the sign-in shortcut; and, when missing, `%USERPROFILE%\.config\herder\daemon.toml` with
 `tunnel = "127.0.0.1:7448"` (the web app's connection) and `listen = "127.0.0.1:7447"` (this
 computer only).
 

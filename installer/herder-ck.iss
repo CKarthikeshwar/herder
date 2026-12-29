@@ -59,7 +59,7 @@ VersionInfoDescription=herder-ck setup
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "startup"; Description: "Show the herder-ck icon by the clock when I sign in to Windows"; GroupDescription: "Options:"
+Name: "startup"; Description: "Start herder-ck when I sign in to Windows (keeps herder ready in the background, with its icon by the clock)"; GroupDescription: "Options:"; Flags: unchecked
 Name: "desktop"; Description: "Add a desktop shortcut"; GroupDescription: "Options:"; Flags: unchecked
 
 [Files]
@@ -73,6 +73,8 @@ Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignorevers
 [InstallDelete]
 ; The web app's files change names between versions.
 Type: filesandordirs; Name: "{app}\web"
+; Starting at sign-in turned off, also when an earlier install turned it on.
+Type: files; Name: "{userstartup}\herder-ck.lnk"; Tasks: not startup
 
 [Icons]
 Name: "{userprograms}\herder-ck"; Filename: "{app}\herder-ck.exe"; IconFilename: "{app}\herder-ck.ico"; Comment: "Run and watch Claude Code sessions"
@@ -82,6 +84,8 @@ Name: "{userstartup}\herder-ck"; Filename: "{app}\herder-ck.exe"; Parameters: "-
 [Run]
 ; The background service, run from the new herder.exe; it starts herder at once.
 Filename: "{app}\herder.exe"; Parameters: "service install"; StatusMsg: "Starting herder in the background…"; Flags: runhidden waituntilterminated
+; The task stays, so opening herder-ck can start herder, but without starting at sign-in.
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$t = Get-ScheduledTask -TaskName herder; $t.Triggers[0].Enabled = $false; Set-ScheduledTask -InputObject $t | Out-Null"""; Flags: runhidden waituntilterminated; Tasks: not startup
 Filename: "{app}\herder-ck.exe"; Description: "Open herder-ck now"; Flags: postinstall nowait skipifsilent
 ; After a silent update: the tray icon again, without opening a window.
 Filename: "{app}\herder-ck.exe"; Parameters: "--background"; Flags: nowait; Check: WizardSilent

@@ -70,7 +70,7 @@ herder-ck has three parts:
 
 | Part | What it is |
 |---|---|
-| **herder** (the daemon) | A program that runs in the background, started by Windows at sign-in. It starts a Claude Code for each session, gives each its own git worktree, keeps every conversation, and asks you before the agent does anything risky. It keeps working when every window is closed. |
+| **herder** (the daemon) | A program that runs in the background, started when you open herder-ck (or at sign-in, if you tick that while installing). It starts a Claude Code for each session, gives each its own git worktree, keeps every conversation, and asks you before the agent does anything risky. It keeps working when every window is closed. |
 | **The window** | herder's web app, shown in an Edge app window. It only shows what herder does and sends your clicks to it, so closing it stops nothing. |
 | **The tray icon** (`herder-ck.exe`) | Opens the window (signed in, with a one-time code), shows whether herder runs, restarts it, and installs updates. |
 

@@ -15,7 +15,9 @@ and steer it.
 - Every session in a project works in its **own copy of the project** (a git *worktree*, on
   its own branch), so several sessions can work at once without overwriting each other.
 - herder-ck keeps running when you close its window. Sessions carry on; open the window again
-  to catch up. The icon by the clock shows it is running.
+  to catch up. The icon by the clock shows it is running. Unless you ticked **Start herder-ck
+  when I sign in to Windows** while installing, it starts when you open herder-ck after
+  signing in, not before.
 
 ## Parts of the window
 
