@@ -19,6 +19,8 @@ jobs:
     env:
       CARGO_BUILD_JOBS: "4"
     steps:
+      - name: Keep the repository's Unix line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Rust, with the web app's target
         run: rustup target add wasm32-unknown-unknown

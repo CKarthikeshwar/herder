@@ -24,6 +24,8 @@ jobs:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
       CARGO_BUILD_JOBS: "4"
     steps:
+      - name: Keep the repository's Unix line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
